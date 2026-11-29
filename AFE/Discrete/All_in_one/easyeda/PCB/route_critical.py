@@ -30,10 +30,14 @@ the fab's impedance calculator):
 Router: A* on a 0.1 mm grid, 3 layers, 8 directions, through vias (0.508 /
 0.254 mm, the DRCRULE default).  Obstacles are copper of other nets, grown by
 half the track width plus the clearance.  Paths are straightened by line of
-sight (any angle).  Afterwards, dangling track ends are trimmed back to the
-last joint, and each pair's P / N copper length from the source pin to its
-matched end (MATCH: the series AC caps or the receiver) is equalised to within
-SKEW_TOL with rectangular bumps on the shorter line; route_report.txt lists the
+sight at 0 / 45 / 90 degrees only (a 45 degree dogleg where a straight shortcut
+is not octilinear).  A pair's breakout from J1 / the driver ends exactly on its
+coupled line's start, the first far-end pad on its end.  Afterwards, dangling
+track ends are trimmed back to the last joint, and each pair's P / N copper
+length from the source pin to its matched end (MATCH: the series AC caps or the
+receiver) is equalised to within SKEW_TOL with rectangular bumps on the shorter
+line, outside the pad areas of ICs and connectors (TUNE_KEEP);
+route_report.txt lists the
 lengths.  It is a first-pass router: check the result in EasyEDA (DRC) and tune
 by hand.
 
@@ -53,7 +57,7 @@ PCB = os.path.join(HERE, "usb_aio_board_pcb.json")
 MM = 1 / 0.254
 OX, OY = 4000.0, 3600.0
 G = 0.1                                  # grid (mm)
-X0, Y0, X1, Y1 = 142.5, 1.8, 262.5, 132.8
+X0, Y0, X1, Y1 = 142.5, 1.8, 262.5 + float(os.environ.get("BOARD_DX", "40")), 132.8   # gen_pcb BOARD_DX
 NX, NY = int(round((X1 - X0) / G)) + 1, int(round((Y1 - Y0) / G)) + 1
 N = NX * NY
 LAYERS = ("1", "2", "22")               # Top, Bottom, Inner2 (L3)
@@ -224,6 +228,7 @@ class Board:
         return "gge%d" % self.maxid
 
     def track(self, pts, w, L, net):
+        pts = octilinear(pts)
         n = self.nid(net)
         p = " ".join("%s %s" % tuple(f3(v) for v in E(x, y)) for x, y in pts)
         gid = self.gid()
@@ -451,18 +456,73 @@ def smooth(path, blocked, ends_free=False):
     for run in runs:
         L = run[0][0]
         bl = blocked[L]
-        pts = [run[0]]
+        pts = [run[0][1:]]
         k = 0
         while k < len(run) - 1:
-            best = k + 1
+            best, elbow = k + 1, None
+            a = run[k][1:]
             for m in range(len(run) - 1, k + 1, -1):
-                if free_line(bl, run[k][1:], run[m][1:]):
+                c = run[m][1:]
+                dj, di = c[0] - a[0], c[1] - a[1]
+                if dj == 0 or di == 0 or abs(dj) == abs(di):
+                    if free_line(bl, a, c):
+                        best = m
+                        break
+                    continue
+                # 0 / 45 / 90 only: a dogleg, diagonal leg first or last
+                d = min(abs(dj), abs(di))
+                sj, si = (dj > 0) - (dj < 0), (di > 0) - (di < 0)
+                for e in ((a[0] + sj * d, a[1] + si * d), (c[0] - sj * d, c[1] - si * d)):
+                    if free_line(bl, a, e) and free_line(bl, e, c):
+                        elbow = e
+                        break
+                if elbow:
                     best = m
                     break
-            pts.append(run[best])
+            if elbow:
+                pts.append(elbow)
+            pts.append(run[best][1:])
             k = best
-        out.append((L, [cxy(p[2], p[1]) for p in pts]))
+        out.append((L, collinear([cxy(p[1], p[0]) for p in pts])))
     return out
+
+
+def collinear(pts):
+    """drop repeated points and middle points of straight runs."""
+    out = []
+    for p in pts:
+        if out and math.dist(out[-1], p) < 1e-6:
+            continue
+        if len(out) >= 2:
+            a, b = out[-2], out[-1]
+            if abs((b[0] - a[0]) * (p[1] - b[1]) - (b[1] - a[1]) * (p[0] - b[0])) < 1e-6 and \
+                    (b[0] - a[0]) * (p[0] - b[0]) + (b[1] - a[1]) * (p[1] - b[1]) > 0:
+                out[-1] = p
+                continue
+        out.append(p)
+    return out
+
+
+OCTI_DEV = [0.0]                         # largest dogleg deviation made by octilinear()
+
+
+def octilinear(pts):
+    """0 / 45 / 90 degree polyline: a segment at any other angle becomes a 45 degree
+    dogleg (diagonal leg first).  Routed paths are octilinear already; this only
+    catches end points snapped off the grid (tracked in OCTI_DEV)."""
+    out = [pts[0]]
+    for c in pts[1:]:
+        a = out[-1]
+        dx, dy = c[0] - a[0], c[1] - a[1]
+        adx, ady = abs(dx), abs(dy)
+        if min(adx, ady) < 1e-4 or abs(adx - ady) < 1e-4:
+            out.append(c)
+            continue
+        d = min(adx, ady)
+        e = (a[0] + math.copysign(d, dx), a[1] + math.copysign(d, dy))
+        OCTI_DEV[0] = max(OCTI_DEV[0], abs(adx - ady) / 2)
+        out += [e, c]
+    return collinear(out)
 
 
 def to_bytes(masks):
@@ -474,6 +534,7 @@ class Router:
     def __init__(self, board):
         self.b = board
         self.tree = {}                   # net -> set of (L, j, i) copper cells of the routed tree
+        self.ends = {}                   # pair net -> ((x, y, L) start, (x, y, L) end) of its line
         self.report = []
 
     def pad_cells(self, p):
@@ -482,8 +543,10 @@ class Router:
             cells |= mask_cells(p["mask"], p["box"], L)
         return cells
 
-    def connect(self, net, pad, width=W_STUB, layers=(0, 1, 2), excl=frozenset()):
-        """single-ended route from pad to the net's routed tree (minus excl)."""
+    def connect(self, net, pad, width=W_STUB, layers=(0, 1, 2), excl=frozenset(), goal=None):
+        """single-ended route from pad to the net's routed tree (minus excl).  goal
+        (x, y, L): end exactly there (the end of a coupled line) instead of on any
+        tree cell, so the stub does not run along the line."""
         b = self.b
         own = {b.nid(net)}
         hw = width / 2
@@ -501,19 +564,28 @@ class Router:
                 bl[L][j, i] = False
         blb = to_bytes(bl)
         tree = self.tree.get(net, set()) - allc - excl
-        tgt = {c for c in tree if not bl[c[0]][c[1], c[2]]}
-        if not tgt:
-            tgt = tree
+        if goal:
+            gj, gi = cell(goal[0], goal[1])[::-1]
+            tgt = {(goal[2], gj + dj, gi + di) for dj in (-1, 0, 1) for di in (-1, 0, 1)}
+            for c in tgt:
+                bl[c[0]][c[1], c[2]] = False
+            blb = to_bytes(bl)
+        else:
+            tgt = {c for c in tree if not bl[c[0]][c[1], c[2]]}
+            if not tgt:
+                tgt = tree
         path = astar(blb, start, tgt, layers, via_ok)
         if not path:
             return False
-        self.lay(net, path, blb, hw * 2)
+        self.lay(net, path, blb, hw * 2, goal)
         self.tree[net] |= allc
         return True
 
-    def lay(self, net, path, blb, width):
+    def lay(self, net, path, blb, width, goal=None):
         cells = set()
         runs = smooth(path, blb)
+        if goal:
+            runs[-1][1][-1] = goal[:2]       # exactly on the line end
         for k, (L, pts) in enumerate(runs):
             if len(pts) > 1:
                 cells |= self.b.track(pts, width, L, net)
@@ -530,10 +602,13 @@ class Router:
         ok = True
         excl = set()
         sp = [p for p in todo if p["ref"] == src]
+        ends = self.ends.get(net)
         if sp and self.tree.get(net):
             todo.remove(sp[0])
             before = set(self.tree[net])
-            if not (self.pad_cells(sp[0]) & before) and not self.connect(net, sp[0]):
+            if not (self.pad_cells(sp[0]) & before) and \
+                    not (ends and self.connect(net, sp[0], goal=ends[0])) and \
+                    not self.connect(net, sp[0]):
                 self.report.append("UNROUTED %s %s.%s" % (net, src, sp[0]["num"]))
                 ok = False
             excl = (self.tree[net] - before) | self.pad_cells(sp[0])
@@ -554,7 +629,9 @@ class Router:
             p = todo.pop(0)
             if self.pad_cells(p) & t:
                 continue                 # already touching
-            if not self.connect(net, p, excl=excl) and not self.connect(net, p):
+            goal, ends = (ends[1] if ends else None), None    # first far pad: line end
+            if not (goal and self.connect(net, p, goal=goal)) and \
+                    not self.connect(net, p, excl=excl) and not self.connect(net, p):
                 self.report.append("UNROUTED %s %s.%s" % (net, p["ref"], p["num"]))
                 ok = False
         return ok
@@ -597,14 +674,17 @@ class Router:
         p0 = min(pp, key=lambda p: math.hypot(p["x"] - pts[0][0], p["y"] - pts[0][1]))
         sp = min((1, -1), key=lambda s: math.hypot(lines[s][0][0] - p0["x"], lines[s][0][1] - p0["y"]))
         for net, side in ((pn, sp), (nn, -sp)):
-            cells = self.b.track(lines[side], w, L, net)
+            ln = octilinear(lines[side])
+            self.ends[net] = (ln[0] + (L,), ln[-1] + (L,))
+            cells = self.b.track(ln, w, L, net)
             self.tree.setdefault(net, set()).update(cells)
 
 
 def offset(pts, o):
     """polyline offset by o (left of the direction of travel > 0); mitred on the
-    inner side of a bend, bevelled on the outer side so the line stays inside the
-    swept band of the centre line."""
+    inner side of a bend and on 45 degree bends, bevelled on the outer side of
+    sharper bends so the line stays inside the swept band of the centre line (the
+    bevel of a 90 degree bend runs at 45 degrees)."""
     nrm = []
     for a, c in zip(pts, pts[1:]):
         dx, dy = c[0] - a[0], c[1] - a[1]
@@ -619,7 +699,7 @@ def offset(pts, o):
         sx, sy = n1[0] + n2[0], n1[1] + n2[1]
         ls = math.hypot(sx, sy)
         cosh = (sx * n1[0] + sy * n1[1]) / ls if ls > 1e-9 else 0
-        if outer and cosh < 0.999:
+        if outer and cosh < 0.92:
             out.append((p[0] + o * n1[0], p[1] + o * n1[1]))
             out.append((p[0] + o * n2[0], p[1] + o * n2[1]))
         else:
@@ -635,7 +715,7 @@ def usb(router):
     pads = b.pads
     dp_y = pads[("U112", "1")]["y"]
     dm_y = pads[("U112", "3")]["y"]
-    x_east = 253.3
+    x_east = 253.3 + (X1 - 262.5)          # moves with the east edge (gen_pcb BOARD_DX)
     dp_west = min(p["x"] for p in b.netpads["DP"] if p["ref"] not in ("U111", "J102"))
     dm_west = min(p["x"] for p in b.netpads["DM"] if p["ref"] not in ("U111", "J102"))
     for net, y, xw in (("DP", dp_y, dp_west), ("DM", dm_y, dm_west)):
@@ -671,6 +751,7 @@ MATCH = {
     "RX_CDR": ("U216", "C474.1", "C475.1"),
 }
 SKEW_TOL = 0.25                          # mm, target |P - N|
+TUNE_KEEP = 0.5                          # mm around a part's pads: no bumps there
 TUNE_P = 0.6                             # bump pitch (mm)
 TUNE_AMIN, TUNE_AMAX = 0.15, 1.2          # bump amplitude (mm)
 
@@ -839,9 +920,49 @@ def path_len(b, net, src_ref, dst):
     return dist[goal], segs, attach
 
 
+def part_boxes(b, big_only=False):
+    """pad extents + TUNE_KEEP of every part (big_only: parts with >= 6 pads, the
+    ICs and connectors): no tuning bumps there, they would sit in a pin field."""
+    if not hasattr(b, "_part_boxes"):
+        ext, cnt = {}, {}
+        for (ref, num), p in b.pads.items():
+            pts = p["poly"] or [(p["x"] - p["w"] / 2, p["y"] - p["h"] / 2),
+                                (p["x"] + p["w"] / 2, p["y"] + p["h"] / 2)]
+            e = ext.setdefault(ref, [1e9, -1e9, 1e9, -1e9])
+            cnt[ref] = cnt.get(ref, 0) + 1
+            for x, y in pts:
+                e[0], e[1] = min(e[0], x), max(e[1], x)
+                e[2], e[3] = min(e[2], y), max(e[3], y)
+        b._part_boxes = [(e[0] - TUNE_KEEP, e[1] + TUNE_KEEP, e[2] - TUNE_KEEP,
+                          e[3] + TUNE_KEEP, cnt[r] >= 6) for r, e in ext.items()]
+    return [bx[:4] for bx in b._part_boxes if bx[4] or not big_only]
+
+
+def clip_box(a, c, box):
+    """parameter range [t0, t1] of segment a-c inside the box (t0 >= t1: none)."""
+    x0, x1, y0, y1 = box
+    t0, t1 = 0.0, 1.0
+    for p0, d, lo, hi in ((a[0], c[0] - a[0], x0, x1), (a[1], c[1] - a[1], y0, y1)):
+        if abs(d) < 1e-12:
+            if not lo <= p0 <= hi:
+                return 1.0, 0.0
+            continue
+        u, v = (lo - p0) / d, (hi - p0) / d
+        t0, t1 = max(t0, min(u, v)), min(t1, max(u, v))
+    return t0, t1
+
+
+def in_part(b, pts, L):
+    """inside the pad area of an IC or connector (small parts' pads are only
+    obstacles, the clearance check keeps bumps off them)."""
+    return any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in pts
+               for x0, x1, y0, y1 in part_boxes(b, big_only=True))
+
+
 def tune(b, net, segs, attach, need):
     """add up to need (mm) to net with rectangular bumps on one segment of its
-    path; returns the length added (0 if no segment had room)."""
+    path, outside the parts' pad areas; returns the length added (0 if no
+    segment had room)."""
     own = {b.nid(net)}
     cands = []
     for ti, k, g0, g1 in segs:
@@ -861,6 +982,10 @@ def tune(b, net, segs, attach, need):
                 dd, tt = seg_point((vx, vy), a, c)
                 if dd < VIA_D:
                     cuts.append((tt * l - 0.6, tt * l + 0.6))
+        for x0, x1, y0, y1 in part_boxes(b, big_only=True):   # pin fields it crosses
+            t0, t1 = clip_box(a, c, (x0 - 0.3, x1 + 0.3, y0 - 0.3, y1 + 0.3))
+            if t0 < t1:
+                cuts.append((t0 * l, t1 * l))
         cuts.sort()
         free, x = [], 0.0
         for c0, c1 in cuts:
@@ -894,8 +1019,8 @@ def tune(b, net, segs, attach, need):
                     s1 = s0 + m * 2 * TUNE_P
                     for ss, hh in ((s1, 0), (s1, A), (s1 + TUNE_P, A), (s1 + TUNE_P, 0)):
                         pts.append((a[0] + ux * ss + nx * hh, a[1] + uy * ss + ny * hh))
-                ok = True
-                for m in range(n):          # the three new sides of each bump, from
+                ok = not in_part(b, pts, L)
+                for m in range(n if ok else 0):   # the three new sides of each bump, from
                     q = pts[4 * m:4 * m + 4]    # 0.12 mm off the base line (which may
                     h0 = min(0.12, A)           # sit inside the partner's keep-out)
                     q = [(q[0][0] + nx * h0, q[0][1] + ny * h0), q[1], q[2],

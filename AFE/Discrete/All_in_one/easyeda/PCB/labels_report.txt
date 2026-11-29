@@ -1,0 +1,4 @@
+designators: 614 parts, 613 placed (596 at 1.0 mm, 17 at 0.8 mm; 33 vertical, 34 inside their part's body), 1 hidden
+check: 0 problems
+hidden (no place clear of the pads), place by hand or leave off:
+  C118

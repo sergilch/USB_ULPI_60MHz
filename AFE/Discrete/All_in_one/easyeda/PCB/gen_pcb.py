@@ -75,12 +75,33 @@ REGIONS = {
     "RX": (221.0, 262.0, 91.6, 132.31),
     "common": (160.5, 180.0, 63.0, 78.0),
 }
+# BOARD_DX (mm, environment, default 40 = the 159 mm board; 0 = the original
+# 119 mm one): a wider body for more room between the parts.  The
+# strip over the carrier and J1 stay; the body's east edge, the supports there and
+# the USB corridor (at that edge) move by BOARD_DX, the block regions stretch.
+BOARD_DX = float(os.environ.get("BOARD_DX", "40"))
+if BOARD_DX:
+    _sx = 1 + BOARD_DX / (BODY[1] - BODY[0])
+
+    def _x(x):
+        return BODY[0] + (x - BODY[0]) * _sx
+    REGIONS = {k: (_x(v[0]), _x(v[1])) + v[2:] for k, v in REGIONS.items()}
+    SUPPORTS = [(x + BOARD_DX if x > BODY[0] + 10 else x, y) for x, y in SUPPORTS]
+    BODY = (BODY[0], BODY[1] + BOARD_DX) + BODY[2:]
+    OUTLINE = [(BODY[1] if x == BODY[1] - BOARD_DX else x, y) for x, y in OUTLINE]
+
 # corner the rows start from: (y side, x side); rows grow away from it
 START = {"CDR": ("bottom", "left"), "PLL": ("top", "left"), "TX": ("top", "right"),
          "RX": ("bottom", "right"), "common": ("bottom", "left")}
-GAP_PART, GAP_GROUP = 0.5, 1.4
-RING = 0.7             # mm: free fanout ring around fine-pitch parts (top: no parts,
-                       # bottom: no decaps), so every pin can escape
+GAP_PART, GAP_GROUP = float(os.environ.get("GAP_PART", "1.0")), 1.4
+# mm: free fanout ring around fine-pitch parts (top: no parts, bottom: no
+# decaps), so every pin can escape.  GAP_PART / RING / BOARD_DX may be set in the
+# environment for a placement-spacing study (route_fr.py; README).  Defaults
+# 1.0 / 1.0 / 40: the spacing the board was routed with (159 mm, README).
+RING = float(os.environ.get("RING", "1.0"))
+# U317 (VP regulator) 1.6 mm north: its pins 1-3 sat in front of U311's east row
+# (ADF_CLK / DATA / LE escape on Top under the RX_OUT pair on Inner2)
+NUDGE = {"U317": (0.0, 1.6)}
 RAIL = re.compile(r"^(\+|P3V3|P12V|12P0V|VADJ|P5V)")
 
 
@@ -388,6 +409,10 @@ USB_TAPS = [(247.5, "R134", "R135"), (245.6, "D106", "D107"), (243.7, "C118", "C
             (241.8, "R209", "R210"), (239.9, "R155", "R156"), (238.0, "R129", "R130"),
             (236.1, "R131", None)]
 USB_END = (233.6, 89.75)          # U111 pin 3 (DP); pin 4 (DM) 0.5 mm above
+if BOARD_DX:
+    USB_ESD_X += BOARD_DX
+    USB_TAPS = [(x + BOARD_DX, p, m) for x, p, m in USB_TAPS]
+    USB_END = (USB_END[0] + BOARD_DX, USB_END[1])
 
 
 # --------------------------------------------------------------------------- main
@@ -635,6 +660,13 @@ def main():
                 break
         if not done:
             raise SystemExit("no bottom room for " + ref)
+
+    # local nudges after routing (route_fr.py): parts moved so that a pin field
+    # can escape; (dx, dy) mm, applied only with the default spacing
+    if (GAP_PART, RING, BOARD_DX) == (1.0, 1.0, 40.0):
+        for ref, (dx, dy) in NUDGE.items():
+            tag, rot, bottom, x0, y0 = place[ref]
+            place[ref] = (tag, rot, bottom, x0 + dx, y0 + dy)
 
     # ---------------------------------------------------------------- shapes
     shapes = []
