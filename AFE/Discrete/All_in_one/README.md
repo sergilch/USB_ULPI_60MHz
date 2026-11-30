@@ -68,7 +68,7 @@ Sources: `DOC/zedboard_sch.pdf` (sheets 2, 9, 15), `DOC/fpga_package_pin_to_fmc.
   - 60 MHz for the system clock.
 
   CLK_RX goes to BUFIO / BUFR in bank 34, and the PLL board clocks go to BUFGs in bank 35, 8 BUFGs in all. The MMCM must sit in bank 34's clock region, and Vivado places it there because it drives that bank's BUFIO.
-- **One UART.** The ZedBoard's USB-UART is wired to the PS (MIO48/49), so the PL uses a **PmodUSBUART on JA** (JA2 = FPGA TXD, JA3 = FPGA RXD). **SW1:SW0** select the block: 00 TX, 01 RX, 10 PLL, 11 CDR. The selection changes only after the switches and both UART lines have been quiet for 1.1 ms, so it never cuts a byte. Each block's register 00h returns its letter (T / R / P / C). All blocks run at 921600 baud (the TX board's default was 115200), so `rx_host.py`, `pll_host.py` and `cdr_host.py` work unchanged once the switches are set. LD7:LD6 show the selection.
+- **One UART.** The ZedBoard's USB-UART is wired to the PS (MIO48/49), so the PL uses a **PmodUSBUART on JA** (JA2 = FPGA TXD, JA3 = FPGA RXD), or any 3.3 V USB-UART adapter (CH340, see `Software/README.md`) on the same pins. `uart_rxd` has a pull-up in the XDC, so an unplugged adapter leaves the line idle instead of floating. **SW1:SW0** select the block: 00 TX, 01 RX, 10 PLL, 11 CDR. The selection changes only after the switches and both UART lines have been quiet for 1.1 ms, so it never cuts a byte. Each block's register 00h returns its letter (T / R / P / C). All blocks run at 921600 baud (the TX board's default was 115200), so `rx_host.py`, `pll_host.py` and `cdr_host.py` work unchanged once the switches are set. LD7:LD6 show the selection.
 - **Shared SPI.** The board has one SPI_SCK / SPI_SDI pair for six CS# lines. `aio_spi_arb` passes a grant token between the four SPI engines, so two frames never overlap. To support this, `tx_ctrl`, `rx_ctrl`, `pll_ctrl` and `cdr_ctrl` gained an input `spi_gnt`, which the single-board tops tie to 1 (their testbenches still pass). A DAC write can wait up to one ADC frame (10 µs).
 - **CDR input D2.** DSEL = CTRL[2] ? 01 (FPGA pattern) : CTRL[6] ? 10 (RX loop) : 00 (SMA). On the CDR board, CTRL[6] was only the LED bit. Use `cdr_host.py PORT set --dsrc rx` to select D2.
 - **RX block.** STATUS[4] reads the TX block's VBUS_DET. RX CTRL[1] (HS_TERM_EN) has no pin; the single termination is controlled by TX TERM[1].
@@ -117,6 +117,7 @@ The design is PL-only (no PS7 instance). Load the bitstream over JTAG; setting t
 | `fpga/gen_xdc.py`, `fpga/constraints/aio_zedboard.xdc` | XDC generator and the generated ZedBoard constraints |
 | `fpga/build_vivado.tcl`, `fpga/synth_check.ys` | Vivado non-project build (xc7z020clg484-2), Yosys xc7 smoke synthesis |
 | `fpga/sim/` | Icarus integration test (`run_sim.sh`, `tb_aio_fpga_top.v`, `prims_sim.v`) |
+| `Software/` | PC test software (Windows, C++; Python prototype): plan in `Software/SOFTWARE_PLAN.md`; register maps of the four blocks (`Software/regmap/aio_regmap.yaml`, checked against the RTL), test limits |
 
 ```sh
 cd easyeda && python3 gen_schematic.py     # -> sheets 17, parts 614, ..., errors 0

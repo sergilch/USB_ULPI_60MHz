@@ -103,6 +103,11 @@ def main():
         w("set_property -dict {PACKAGE_PIN %-5s IOSTANDARD %s} [get_ports {%s}]%s;# %s"
           % (pin, std, port, " " * max(1, 14 - len(port)), note))
     w("")
+    # FW-6 (Software/SOFTWARE_PLAN.md): with the USB-UART adapter unplugged or
+    # unpowered, JA3 would float; noise could then decode as W frames (random
+    # register writes) and hold off the block select, which waits for idle lines.
+    w("set_property PULLUP true [get_ports {uart_rxd}]   ;# idle (1) without a USB-UART adapter")
+    w("")
     w("# ---- FMC LPC (VITA 57.1) ----")
     w("#   port            ZedBoard  FMC   LA signal      board net            block")
     for r in rows:

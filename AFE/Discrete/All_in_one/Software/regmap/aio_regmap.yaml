@@ -1,0 +1,524 @@
+# aio_regmap.yaml - register maps of the four FPGA block controllers of the
+# all-in-one AFE board (UART protocol of tx_ctrl / rx_ctrl / pll_ctrl / cdr_ctrl).
+#
+# SINGLE SOURCE for the PC software (SOFTWARE_PLAN.md section 5.1):
+#   gen_regmap.py   -> ../proto/afebench/regmap_gen.py, ../win/afecore/include/afe/regmap_gen.hpp
+#   check_regmap.py -> drives the real *_ctrl.v over its UART in Icarus and compares
+#                      reset values, writable bits, read-only sources, action pulses,
+#                      SPI commits and unmapped addresses with this file.
+#
+# Schema (checked by regmap_lib.validate):
+#   register: name, addr (low byte), width (8/16/24/32 bits, bytes at addr..addr+n-1,
+#             little endian), access rw | ro | wo, reset (rw only), latched (ro
+#             multi-byte: the low byte read latches the higher bytes, read low first),
+#             commit (multi-byte rw: "high" = the value takes effect when the highest
+#             byte is written, "each" = on every byte), triggers (output ports that
+#             show activity after every write: SPI chip selects, ADF4002 LE),
+#             triggers_cond (ports that may show activity, depending on the value),
+#             const (ro: fixed value), rtl (ro: MSB-first list of parts giving the read value from the
+#             controller's input ports: "port", "port[m:l]", "0:n" n zero bits,
+#             "x:n" n don't-care bits (internal), "g2b(port)" Gray to binary),
+#             fields, doc.
+#   field:    name, bits "m:l" or "n", access rw | ro | wo | pulse (pulse: a write of
+#             1 acts once, not stored, reads 0; must never be part of a
+#             read-modify-write), enum, unit + scale + offset (value = raw * scale +
+#             offset), action (pulse fields: output port or bit, e.g. "ctrl[7]",
+#             that toggles / pulses when 1 is written),
+#             zero_reads_as (rw: a written 0 is stored as this value), doc.
+#   Bits not covered by a field read 0 and ignore writes.
+version: 1
+
+protocol:
+  baud: 921600            # all blocks on the all-in-one board; the separate TX board: 115200
+  baud_tx_board: 115200
+  frame: 8N1
+  cmd_write: 0x57          # 'W' addr data       (no reply)
+  cmd_read: 0x52           # 'R' addr            -> data
+  cmd_dump: 0x44           # 'D' off_l off_h n_l n_h -> n x 4 bytes, little endian (RX only)
+  select_settle_us: 1100   # aio_uart_sel: switches and both UART lines quiet for 2^16 clk60 cycles
+  clk_hz: 60000000
+
+blocks:
+  # --------------------------------------------------------------------------
+  TX:
+    letter: T
+    id: 0x54
+    sw: 0            # SW1:SW0 = 00
+    rtl:
+      file: ../../../Transmitter/fpga/rtl/tx_ctrl.v
+      module: tx_ctrl
+      clk: clk60
+      params: {DAC_NOM: 1200, DAC_STEP: 30}
+    addr_bits: 4     # tx_ctrl decodes addr[3:0] only: 10h..FFh alias 00h..0Fh
+    doc: HS / FS / LS packet transmitter, amplitude DAC (MCP4821), terminations
+    registers:
+      - {name: ID, addr: 0x00, access: ro, const: 0x54}
+      - name: CTRL
+        addr: 0x01
+        access: rw
+        reset: 0x00
+        fields:
+          - {name: GO, bits: "0", access: rw, doc: "a rising edge starts the sequencer (stored level: write 0 then 1 to restart)"}
+          - {name: RPT, bits: "1", access: rw, doc: "repeat with GAP"}
+          - {name: SPEED, bits: "3:2", access: rw, enum: {0: HS, 1: FS, 2: LS, 3: FS_RATE}}
+          - {name: SYNC_DIS, bits: "4", access: rw}
+          - {name: DRV_DIS, bits: "5", access: rw, doc: "idle clamp (no driver enables)"}
+          - {name: ISO_EN, bits: "6", access: rw}
+          - {name: RSVD7, bits: "7", access: rw, doc: "stored, no function"}
+      - name: PATTERN
+        addr: 0x02
+        access: rw
+        reset: 0x00
+        fields:
+          - {name: PATTERN, bits: "2:0", access: rw, enum: {0: TEST_PACKET, 1: USER, 2: TEST_J, 3: TEST_K, 4: CHIRP_K, 5: PRBS7, 6: RSVD6, 7: RSVD7}}
+      - name: LEN
+        addr: 0x03
+        width: 16
+        access: rw
+        reset: 0x0040
+        commit: each
+        fields:
+          - {name: LEN, bits: "15:0", access: rw, unit: byte, doc: "bytes (user 1..64, J / K / chirp / PRBS7); chirp 1 ms = 60000"}
+      - name: GAP
+        addr: 0x05
+        width: 16
+        access: rw
+        reset: 0x0100
+        commit: each
+        fields:
+          - {name: GAP, bits: "15:0", access: rw, unit: ns, scale: 16.6666667, doc: "gap between repeated packets in clk60 ticks"}
+      - name: BUF_ADDR
+        addr: 0x07
+        access: rw
+        reset: 0x00
+        fields:
+          - {name: BUF_ADDR, bits: "5:0", access: rw, doc: "user-buffer write pointer, +1 per BUF_DATA write"}
+      - name: BUF_DATA
+        addr: 0x08
+        access: wo
+        triggers: [buf_we]
+        fields:
+          - {name: BUF_DATA, bits: "7:0", access: wo, doc: "user-buffer byte (PID and CRC included by the PC); cannot be read back"}
+      - name: TRIM_LEAD
+        addr: 0x09
+        access: rw
+        reset: 0x0A
+        fields:
+          - {name: TX_LEAD, bits: "4:0", access: rw, unit: bit}
+          - {name: TX_LAG, bits: "7:5", access: rw, unit: bit}
+      - name: TRIM_TX
+        addr: 0x0A
+        access: rw
+        reset: 0x08
+        triggers: [dac_cs_n]
+        fields:
+          - {name: TX_AMP, bits: "3:0", access: rw, doc: "DAC code = 1200 + (TX_AMP - 8) x 30, 2.5 % per step, 8 = nominal"}
+      - name: DAC
+        addr: 0x0B
+        width: 16
+        access: rw
+        reset: 0x0000
+        commit: each
+        triggers: [dac_cs_n]
+        fields:
+          - {name: DAC_CODE, bits: "11:0", access: rw, unit: mV, scale: 0.5, doc: "V_CTL override, MCP4821 gain 1"}
+          - {name: RSVD, bits: "14:12", access: rw, doc: "stored, no function"}
+          - {name: OVR_EN, bits: "15", access: rw, doc: "use DAC_CODE instead of TX_AMP. Every byte write updates the DAC: write the low byte first"}
+      - name: TERM
+        addr: 0x0D
+        access: rw
+        reset: 0x20
+        fields:
+          - {name: DP_PULLUP_EN, bits: "0", access: rw}
+          - {name: HS_TERM_EN, bits: "1", access: rw, doc: "the board's only HS termination (also for the RX block)"}
+          - {name: PD_EN0, bits: "2", access: rw}
+          - {name: PD_EN1, bits: "3", access: rw}
+          - {name: FS_SUSPND, bits: "4", access: rw, doc: "no effect on this board (D9)"}
+          - {name: FS_RX_EN, bits: "5", access: rw}
+          - {name: RSVD, bits: "7:6", access: rw, doc: "stored, no function"}
+      - name: STATUS
+        addr: 0x0E
+        access: ro
+        rtl: ["x:1", "status_in[6:0]"]
+        fields:
+          - {name: SEQ_BUSY, bits: "0", access: ro}
+          - {name: TX_ACTIVE, bits: "1", access: ro}
+          - {name: MMCM_LOCKED, bits: "2", access: ro}
+          - {name: RXRCV, bits: "3", access: ro}
+          - {name: RXDP, bits: "4", access: ro}
+          - {name: RXDM, bits: "5", access: ro}
+          - {name: VBUS_DET, bits: "6", access: ro}
+          - {name: DAC_BUSY, bits: "7", access: ro}
+      - name: PKT_CNT
+        addr: 0x0F
+        access: ro
+        rtl: ["pkt_cnt"]
+        fields:
+          - {name: PKT_CNT, bits: "7:0", access: ro, doc: "packets finished (wraps)"}
+
+  # --------------------------------------------------------------------------
+  RX:
+    letter: R
+    id: 0x52
+    sw: 1
+    rtl:
+      file: ../../../Receiver/fpga/rtl/rx_ctrl.v
+      module: rx_ctrl
+      clk: clk
+      params: {AW: 13}
+    addr_bits: 8
+    capture: {aw: 13, word_bits: 32}
+    doc: line taps, HS receiver, squelch / disconnect thresholds (MCP4822), capture
+    registers:
+      - {name: ID, addr: 0x00, access: ro, const: 0x52}
+      - name: CTRL
+        addr: 0x01
+        access: rw
+        reset: 0x01
+        fields:
+          - {name: RX_EN, bits: "0", access: rw}
+          - {name: HS_TERM_EN, bits: "1", access: rw, doc: "no pin on the all-in-one board: use TX TERM.HS_TERM_EN"}
+          - {name: LED, bits: "2", access: rw}
+          - {name: RSVD, bits: "7:3", access: rw, doc: "stored, no function"}
+      - name: TRIG
+        addr: 0x02
+        access: rw
+        reset: 0x01
+        fields:
+          - {name: SRC, bits: "1:0", access: rw, enum: {0: IMMEDIATE, 1: SQUELCH_FALL, 2: DISC_RISE, 3: RX_OUT_EDGE}}
+          - {name: ARM, bits: "7", access: pulse, action: arm_tgl, doc: "arms a capture"}
+      - name: PRE
+        addr: 0x03
+        width: 16
+        access: rw
+        reset: 0x0040
+        commit: each
+        fields:
+          - {name: PRE, bits: "12:0", access: rw, unit: word, doc: "pre-trigger words"}
+      - name: TAP_M
+        addr: 0x05
+        access: rw
+        reset: 0x00
+        fields:
+          - {name: TAP_M, bits: "4:0", access: rw, unit: ps, scale: 78.125}
+      - name: TAP_S
+        addr: 0x06
+        access: rw
+        reset: 0x07
+        fields:
+          - {name: TAP_S, bits: "4:0", access: rw, unit: ps, scale: 78.125}
+      - name: DAC_SQ
+        addr: 0x07
+        width: 16
+        access: rw
+        reset: 1320
+        commit: high
+        triggers: [dac_cs_n]
+        fields:
+          - {name: V_SQ, bits: "11:0", access: rw, unit: mV, doc: "squelch threshold control (trip about 0.093 x V_SQ, calibrate per board)"}
+      - name: DAC_DC
+        addr: 0x09
+        width: 16
+        access: rw
+        reset: 1210
+        commit: high
+        triggers: [dac_cs_n]
+        fields:
+          - {name: V_DISC, bits: "11:0", access: rw, unit: mV, doc: "disconnect threshold control (trip about 0.475 x V_DISC, calibrate per board)"}
+      - name: STATUS
+        addr: 0x0B
+        access: ro
+        rtl: ["x:1", "status_in"]
+        fields:
+          - {name: MMCM_LOCKED, bits: "0", access: ro}
+          - {name: IDELAY_RDY, bits: "1", access: ro}
+          - {name: ARMED, bits: "2", access: ro}
+          - {name: DONE, bits: "3", access: ro}
+          - {name: VBUS_DET, bits: "4", access: ro}
+          - {name: SQUELCH_A, bits: "5", access: ro}
+          - {name: DISC_A, bits: "6", access: ro}
+          - {name: DAC_BUSY, bits: "7", access: ro}
+      - name: TRIG_ADDR
+        addr: 0x0C
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["0:3", "trig_addr"]
+        fields:
+          - {name: TRIG_ADDR, bits: "12:0", access: ro, unit: word}
+      - name: SQ_CNT
+        addr: 0x0E
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["g2b(sq_cnt)"]
+        fields:
+          - {name: SQ_CNT, bits: "15:0", access: ro, doc: "SQUELCH_A falls (wraps)"}
+      - name: DC_CNT
+        addr: 0x10
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["g2b(dc_cnt)"]
+        fields:
+          - {name: DC_CNT, bits: "15:0", access: ro, doc: "DISC_A rises (wraps)"}
+      - name: AW
+        addr: 0x12
+        access: ro
+        const: 13
+        fields:
+          - {name: AW, bits: "7:0", access: ro, doc: "log2 of the capture depth in words"}
+
+  # --------------------------------------------------------------------------
+  PLL:
+    letter: P
+    id: 0x50
+    sw: 2
+    rtl:
+      file: ../../../PLL/fpga/rtl/pll_ctrl.v
+      module: pll_ctrl
+      clk: clk
+      params: {}
+    addr_bits: 8
+    doc: ADF4002 + discrete VCO + CDCM1804, open-loop DAC (MCP4821), VTUNE ADC (MCP3201)
+    registers:
+      - {name: ID, addr: 0x00, access: ro, const: 0x50}
+      - name: CTRL
+        addr: 0x01
+        access: rw
+        reset: 0x01
+        triggers_cond: [adf_le]   # only when OPEN_LOOP changes (ADF4002 reprogrammed)
+        fields:
+          - {name: PLL_EN, bits: "0", access: rw}
+          - {name: OPEN_LOOP, bits: "1", access: rw, doc: "charge pump three-state; a change reprograms the ADF4002"}
+          - {name: REFSRC, bits: "3:2", access: rw, enum: {0: OSC_24M, 1: OSC_19M2, 2: SMA, 3: SMA_ALT}}
+          - {name: LED, bits: "4", access: rw}
+          - {name: LOL_CLR, bits: "5", access: pulse, action: lol_clr_tgl, doc: "clears the loss-of-lock flag"}
+      - name: REFSEL
+        addr: 0x02
+        access: rw
+        reset: 0x01
+        triggers: [adf_le]
+        fields:
+          - {name: REFSEL, bits: "1:0", access: rw, enum: {0: REF_19M2, 1: REF_24M, 2: REF_26M, 3: RSVD}, doc: "loads R_DIV / N_DIV / CPI from the table and programs the ADF4002"}
+          - {name: REAL26, bits: "7", access: rw, doc: "REFSEL 2 with R = 13 / N = 120 (480 MHz from 26 MHz)"}
+      - name: MUXSEL
+        addr: 0x03
+        access: rw
+        reset: 0x01
+        fields:
+          - {name: MUXSEL, bits: "2:0", access: rw, enum: {0: M0, 1: DIGITAL_LOCK, 2: N_DIV_OUT, 3: M3, 4: R_DIV_OUT, 5: M5, 6: M6, 7: M7}, doc: "ADF4002 MUXOUT, takes effect with PROG"}
+      - name: R_DIV
+        addr: 0x04
+        width: 16
+        access: rw
+        reset: 1
+        commit: each
+        fields:
+          - {name: R_DIV, bits: "13:0", access: rw, doc: "takes effect with PROG"}
+      - name: N_DIV
+        addr: 0x06
+        width: 16
+        access: rw
+        reset: 10
+        commit: each
+        fields:
+          - {name: N_DIV, bits: "12:0", access: rw, doc: "takes effect with PROG"}
+      - name: CPI
+        addr: 0x08
+        access: rw
+        reset: 0x01
+        fields:
+          - {name: CPI, bits: "2:0", access: rw, unit: mA, scale: 0.625, offset: 0.625, doc: "ICP = 0.625 mA x (CPI + 1), takes effect with PROG"}
+      - name: PROG
+        addr: 0x09
+        access: wo
+        triggers: [adf_le]
+        fields:
+          - {name: PROG, bits: "7:0", access: wo, doc: "any write programs the ADF4002 with R_DIV / N_DIV / CPI / MUXSEL / OPEN_LOOP"}
+      - name: DAC
+        addr: 0x0A
+        width: 16
+        access: rw
+        reset: 3150
+        commit: high
+        triggers: [dac_cs_n]
+        fields:
+          - {name: VTUNE_SET, bits: "11:0", access: rw, unit: mV, doc: "open-loop tuning voltage (MCP4821 gain 2)"}
+      - name: STATUS
+        addr: 0x0C
+        access: ro
+        rtl: ["clk_alive", "ph_valid", "x:1", "status_in"]
+        fields:
+          - {name: MMCM_LOCKED, bits: "0", access: ro}
+          - {name: PLL_LOCK, bits: "1", access: ro}
+          - {name: LOL, bits: "2", access: ro}
+          - {name: REFSEL_ERR, bits: "3", access: ro}
+          - {name: MUXOUT, bits: "4", access: ro}
+          - {name: ADF_BUSY, bits: "5", access: ro}
+          - {name: PH_VALID, bits: "6", access: ro}
+          - {name: CLK_ALIVE, bits: "7", access: ro}
+      - name: ADC
+        addr: 0x0D
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["0:4", "x:12"]
+        fields:
+          - {name: VTUNE, bits: "11:0", access: ro, unit: V, scale: 0.00122558594, doc: "MCP3201, V = code x 5.02 / 4096"}
+      - name: FCNT
+        addr: 0x0F
+        width: 24
+        access: ro
+        latched: true
+        rtl: ["fcnt"]
+        fields:
+          - {name: FCNT, bits: "23:0", access: ro, doc: "CLK60_A cycles in 2^14 REF_DIG cycles: f_bit = 8 x FCNT x f_ref / 16384"}
+      - name: T_LOCK
+        addr: 0x12
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["t_lock"]
+        fields:
+          - {name: T_LOCK, bits: "15:0", access: ro, unit: us, doc: "PLL_EN rise to pll_lock rise (65535: none)"}
+      - name: T_DLD
+        addr: 0x14
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["t_dld"]
+        fields:
+          - {name: T_DLD, bits: "15:0", access: ro, unit: us, doc: "PLL_EN rise to MUXOUT rise"}
+      - name: PHASE
+        addr: 0x16
+        access: ro
+        rtl: ["ph_valid", "0:4", "phase"]
+        fields:
+          - {name: PHASE, bits: "2:0", access: ro, unit: clk_bit, doc: "CLK60_A rising edge after E0"}
+          - {name: VALID, bits: "7", access: ro}
+      - name: PH_ERR
+        addr: 0x17
+        access: ro
+        rtl: ["ph_err"]
+        fields:
+          - {name: PH_ERR, bits: "7:0", access: ro, doc: "words that were not a rotation of 11110000 (saturating)"}
+      - name: FB_DIV
+        addr: 0x18
+        access: ro
+        rtl: ["0:3", "fb_div"]
+        fields:
+          - {name: FB_DIV, bits: "4:0", access: ro}
+
+  # --------------------------------------------------------------------------
+  CDR:
+    letter: C
+    id: 0x43
+    sw: 3
+    rtl:
+      file: ../../../CDR/fpga/rtl/cdr_ctrl.v
+      module: cdr_ctrl
+      clk: clk
+      params: {IDLY_RST: 19}
+    addr_bits: 8
+    doc: Alexander-PD CDR, VCO tuning DACs (MCP4822), CDR_CH_OUT ADC (MCP3201), pattern generator and checkers
+    registers:
+      - {name: ID, addr: 0x00, access: ro, const: 0x43}
+      - name: CTRL
+        addr: 0x01
+        access: rw
+        reset: 0x04
+        fields:
+          - {name: CDR_EN, bits: "0", access: rw}
+          - {name: FF_SET, bits: "1", access: rw, doc: "hold the phase detector set (no pump, HS_RXD = 1)"}
+          - {name: DSRC_FPGA, bits: "2", access: rw, doc: "data input: 1 = FPGA pattern (EP57 D1), 0 = SMA (D0) or RX loop"}
+          - {name: CSRC, bits: "4:3", access: rw, enum: {0: OPEN, 1: EXT, 2: DAC_B, 3: OPEN3}, doc: "coarse source; EXT = PLL on the all-in-one board (SMA on the CDR board)"}
+          - {name: VCO_OFF, bits: "5", access: rw}
+          - {name: DSRC_RX, bits: "6", access: rw, doc: "all-in-one board: with DSRC_FPGA = 0, EP57 D2 = RX loop (LED bit on the CDR board)"}
+          - {name: CLR, bits: "7", access: pulse, action: "ctrl[7]", doc: "clears the RX / TX counters"}
+      - name: TXMODE
+        addr: 0x02
+        access: rw
+        reset: 0x00
+        fields:
+          - {name: TXMODE, bits: "1:0", access: rw, enum: {0: IDLE, 1: HS_PACKETS, 2: PRBS7, 3: CLOCK}}
+      - name: TXLEN
+        addr: 0x03
+        access: rw
+        reset: 32
+        fields:
+          - {name: TXLEN, bits: "7:0", access: rw, unit: byte, zero_reads_as: 1, doc: "payload bytes after the PID (1..255)"}
+      - name: TXGAP
+        addr: 0x04
+        access: rw
+        reset: 63
+        fields:
+          - {name: TXGAP, bits: "7:0", access: rw, unit: ns, scale: 66.6666667, offset: 66.6666667, doc: "idle between packets: 4 x (TXGAP + 1) ticks of 16.7 ns"}
+      - name: IDLY
+        addr: 0x05
+        access: rw
+        reset: 19
+        triggers: [idly_ld]
+        fields:
+          - {name: IDLY, bits: "4:0", access: rw, unit: ps, scale: 78.125, doc: "IDELAYE2 tap of HS_RXD"}
+      - name: DACA
+        addr: 0x06
+        width: 16
+        access: rw
+        reset: 2600
+        commit: high
+        triggers: [dac_cs_n]
+        fields:
+          - {name: V_A, bits: "11:0", access: rw, unit: mV, doc: "fine bias / frequency trim (higher V_A = lower f)"}
+      - name: DACB
+        addr: 0x08
+        width: 16
+        access: rw
+        reset: 3120
+        commit: high
+        triggers: [dac_cs_n]
+        fields:
+          - {name: V_COARSE, bits: "11:0", access: rw, unit: mV, doc: "internal coarse voltage (CSRC = DAC_B)"}
+      - name: STATUS
+        addr: 0x0A
+        access: ro
+        rtl: ["status"]
+        fields:
+          - {name: MMCM_LOCKED, bits: "0", access: ro}
+          - {name: RX_ALIVE, bits: "1", access: ro}
+          - {name: IDELAY_RDY, bits: "2", access: ro}
+          - {name: PRBS_SYNC, bits: "3", access: ro}
+          - {name: TX_BUSY, bits: "4", access: ro}
+          - {name: SNAP_OK, bits: "5", access: ro}
+      - name: ADC
+        addr: 0x0B
+        width: 16
+        access: ro
+        latched: true
+        rtl: ["0:4", "x:12"]
+        fields:
+          - {name: CDR_CH_OUT, bits: "11:0", access: ro, unit: V, scale: 0.00122558594, doc: "MCP3201, V = code x 5.02 / 4096"}
+      - name: FCNT
+        addr: 0x0D
+        width: 24
+        access: ro
+        latched: true
+        rtl: ["fcnt"]
+        fields:
+          - {name: FCNT, bits: "23:0", access: ro, doc: "CLK_RX / 8 cycles in 2^20 clk60 cycles: f = 8 x FCNT x 60 MHz / 2^20"}
+      - {name: TXPKT, addr: 0x10, width: 24, access: ro, latched: true, rtl: ["txpkt"],
+         fields: [{name: TXPKT, bits: "23:0", access: ro, doc: "packets sent"}]}
+      - {name: RXPKT, addr: 0x13, width: 24, access: ro, latched: true, rtl: ["rxpkt"],
+         fields: [{name: RXPKT, bits: "23:0", access: ro, doc: "SYNC detected"}]}
+      - {name: RXOK, addr: 0x16, width: 24, access: ro, latched: true, rtl: ["rxok"],
+         fields: [{name: RXOK, bits: "23:0", access: ro, doc: "packets with PID + payload correct"}]}
+      - {name: LOSTS, addr: 0x19, width: 24, access: ro, latched: true, rtl: ["losts"],
+         fields: [{name: LOSTS, bits: "23:0", access: ro, doc: "sum of SYNC bits lost over RXPKT"}]}
+      - {name: LOSTMAX, addr: 0x1C, access: ro, rtl: ["lostmax"],
+         fields: [{name: LOSTMAX, bits: "7:0", access: ro}]}
+      - {name: LOSTMIN, addr: 0x1D, access: ro, rtl: ["lostmin"],
+         fields: [{name: LOSTMIN, bits: "7:0", access: ro}]}
+      - {name: PBITS, addr: 0x1E, width: 32, access: ro, latched: true, rtl: ["pbits"],
+         fields: [{name: PBITS, bits: "31:0", access: ro, doc: "PRBS7 checker: received words (8 bits each)"}]}
+      - {name: PERR, addr: 0x22, width: 32, access: ro, latched: true, rtl: ["perr"],
+         fields: [{name: PERR, bits: "31:0", access: ro, doc: "PRBS7 checker: bit errors (a single line error counts 3)"}]}

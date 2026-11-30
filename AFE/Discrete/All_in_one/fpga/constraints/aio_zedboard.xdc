@@ -18,6 +18,8 @@ set_property -dict {PACKAGE_PIN U14   IOSTANDARD LVCMOS33} [get_ports {led[7]}] 
 set_property -dict {PACKAGE_PIN AA11  IOSTANDARD LVCMOS33} [get_ports {uart_txd}]      ;# JA2 -> PmodUSBUART RXD
 set_property -dict {PACKAGE_PIN Y10   IOSTANDARD LVCMOS33} [get_ports {uart_rxd}]      ;# JA3 <- PmodUSBUART TXD
 
+set_property PULLUP true [get_ports {uart_rxd}]   ;# idle (1) without a USB-UART adapter
+
 # ---- FMC LPC (VITA 57.1) ----
 #   port            ZedBoard  FMC   LA signal      board net            block
 set_property PACKAGE_PIN L18   [get_ports clk_rx_p        ] ;# H4   CLK0_M2C_P    CLK_RX_P_F           CDR  IO_L12P_T1_MRCC_34
