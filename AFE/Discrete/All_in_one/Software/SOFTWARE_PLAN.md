@@ -1,6 +1,6 @@
 # AFE Test Bench: PC software for the all-in-one discrete AFE board, development plan
 
-Status: **rev 0.3 (2026-11-30)**. S0 (register maps, limits) and FW-6 are done; everything else is open. Progress is tracked in the phase table (section 11). The decisions of section 13 are confirmed.
+Status: **rev 0.4 (2026-11-30)**. S0 (register maps, limits), S1 (Python transport, protocol, drivers, emulator, CLI) and FW-6 are done; everything else is open. Progress is tracked in the phase table (section 11). The decisions of section 13 are confirmed.
 
 The software tests the discrete USB 2.0 AFE board (`../README.md`), which has four blocks: TX, RX, PLL and CDR. Each board sits on a ZedBoard, and the PC reaches each ZedBoard through its own COM port (a CH340 USB-UART adapter on PMOD JA).
 
@@ -387,9 +387,9 @@ Software/
     gen_regmap.py             -> proto/afebench/regmap_gen.py, win/afecore/include/afe/regmap_gen.hpp
     test_regmap.py            unittest: schema errors, generator, C++ header, RTL probe + mutations
   proto/                      Python prototype (S1–S3)
-    afebench/                 regmap.py limits.py [S0]; transport.py protocol.py session.py blocks/
-                              procedures/ emulator/ scope/ eye/ report/ [S1–S3]
-    afebench_cli.py           command-line front end (covers rx/pll/cdr_host.py + TX)
+    afebench/                 regmap.py limits.py [S0]; transport.py protocol.py blocks.py emulator/ [S1, done];
+                              session.py procedures/ scope/ eye/ report/ [S2–S3]
+    afebench_cli.py           command-line front end (covers rx/pll/cdr_host.py + TX) [S1, done]
     tests/                    unittest (stdlib; pytest also runs them): protocol, emulator, procedures, decoder goldens
   shared/
     lang/en.json ru.json …    UI and procedure texts
@@ -574,7 +574,7 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | Phase | Content | Deliverable / acceptance | Effort | Status |
 |---|---|---|---|---|
 | S0 | Register-map YAML of all four blocks + `check_regmap.py` + code generator; limits from the board docs (§10) and the USB3320 datasheet tables. The procedure step lists moved to S2, where they are written together with the procedure code. | `run_checks.sh`: REGMAP CHECK PASSED on all four controllers, generated files current, C++ header compiles (g++ `-Wall -Wextra -Werror -pedantic`), 24 unit tests | 1 pw | **done** (2026-11-30) |
-| S1 | Python: transport, protocol (4.2), block drivers, emulator, unit tests | All protocol rules tested with fault injection; CLI `status / set / raw` for every block | 2 pw | open |
+| S1 | Python: transport, protocol (4.2), block drivers, emulator, unit tests | All protocol rules tested with fault injection; CLI `status / set / raw` for every block | 2 pw | **done** (2026-11-30): 56 prototype tests; the emulator passes the RTL-checked `check_regmap` operation list of all four blocks; `run_checks.sh` CHECKS PASSED |
 | S2 | Python: sweeps and statistics (T8, X4–X10, P5–P9, D5–D9), guided-switch cross-block tests (X-1…X-4), CSV / JSON results | Every function of section 3 can be run from the CLI against the emulator; **ready for the PCB arrival** | 2 pw | open |
 | S2b | Python: two-board session (roles, identify, location paths, TX interlock), cable model in the emulator, Y1–Y9 | Y1–Y9 run against two emulated boards; interlock prevents two talkers | 1.5 pw | open |
 | S3 | **Bring-up on the real boards** with the Python tool: CH340 link check (C7, verified dump), board A and B each through the board docs §10, then the Y tests over the cable; record golden transcripts and captures; correct the emulator with measured behaviour | Board docs §10 executed on both boards; dump error rate known; feedback on hardware issues; golden data committed | 2–3 pw (depends on the boards) | open |

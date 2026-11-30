@@ -7,8 +7,9 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | Phase | State |
 |---|---|
 | S0 register maps, limits | **done**: `run_checks.sh` → CHECKS PASSED |
+| S1 transport, protocol, drivers, emulator, CLI | **done**: 56 prototype tests, emulator conformant with the RTL-checked operation lists |
 | FW-6 `uart_rxd` pull-up | XDC done (`../fpga/gen_xdc.py`); takes effect with the next bitstream |
-| S1… | open |
+| S2… | open |
 
 ## Layout
 
@@ -20,7 +21,12 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | `regmap/gen_regmap.py` | Writes `proto/afebench/regmap_gen.py` and `win/afecore/include/afe/regmap_gen.hpp` (`--check`: fail if out of date) |
 | `regmap/test_regmap.py` | Tests: schema errors, generator, run-time wrapper, C++ header, RTL probe and the mutations it must catch |
 | `proto/afebench/` | Python prototype: `regmap.py` (register maps at run time), `limits.py` (limits and verdicts) |
-| `proto/tests/` | Prototype tests |
+| `proto/afebench/transport.py` | Serial (pyserial), TCP, emulator (virtual clock, line timing), record / replay |
+| `proto/afebench/protocol.py` | `Link`: guarded read batches, latched multi-byte order, verified writes, RMW without pulse bits, chunked / verified RX dump, resync, link check |
+| `proto/afebench/blocks.py` | Typed TX / RX / PLL / CDR drivers with shadows and unit conversions; `driver_for`, `wait_for_block` |
+| `proto/afebench/emulator/` | Emulated board: RTL-faithful register files, SW1:SW0 select with the quiet rule, line model, block behaviour models, fault injection |
+| `proto/afebench_cli.py` | CLI: `id`, `link-check`, `status`, `regs`, `set`, `pulse`, `raw`, `capture`, `serve-emu` |
+| `proto/tests/` | Prototype tests (limits, transport, protocol with fault injection, emulator conformance, CLI) |
 | `shared/limits/aio_limits.yaml` | Test limits with sources (board docs §10, USB3320 datasheet tables) |
 | `win/afecore/include/afe/regmap_gen.hpp` | Generated C++ register map |
 | `win/afecore/tests/regmap_static_test.cpp` | Compile-time checks of the generated header |
@@ -34,6 +40,22 @@ cd regmap && python3 gen_regmap.py     # regenerate after a YAML change (commit 
 cd regmap && python3 -m unittest -v test_regmap
 cd proto  && python3 -m unittest discover -s tests -t .
 ```
+
+CLI (PORT = `COM7`, `/dev/ttyUSB0`, `tcp:HOST:PORT` or `emu[:SW]` for the built-in emulator):
+
+```sh
+cd proto
+python3 afebench_cli.py COM7 id                                    # which block the switches select
+python3 afebench_cli.py COM7 link-check                            # round trip, batch rate, read errors
+python3 afebench_cli.py COM7 status | regs
+python3 afebench_cli.py COM7 set CTRL.CDR_EN=1 CTRL.CSRC=DAC_B DACA=2650 --verify
+python3 afebench_cli.py COM7 pulse CTRL.CLR
+python3 afebench_cli.py COM7 raw "W 0D 02" "R 0D"
+python3 afebench_cli.py COM7 --block RX capture -o cap.txt         # waits for SW1:SW0 = 01
+python3 afebench_cli.py emu serve-emu --tcp 5555 --sw 3            # emulated board for other tools
+```
+
+A real port needs `pyserial` (`pip install pyserial`).
 
 The checks need `python3` with PyYAML; `iverilog` / `vvp` and `g++` are optional (those tests are skipped without them). Work files go to `build/` (git-ignored).
 

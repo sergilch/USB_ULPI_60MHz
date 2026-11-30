@@ -26,6 +26,8 @@
 #             that toggles / pulses when 1 is written),
 #             zero_reads_as (rw: a written 0 is stored as this value), doc.
 #   Bits not covered by a field read 0 and ignore writes.
+#   block timing: constants the software waits on (FCNT gates, ADC period, ...):
+#             numbers only, names end in their unit (_ns, _ps, _us, _cycles, ...).
 version: 1
 
 protocol:
@@ -50,6 +52,7 @@ blocks:
       clk: clk60
       params: {DAC_NOM: 1200, DAC_STEP: 30}
     addr_bits: 4     # tx_ctrl decodes addr[3:0] only: 10h..FFh alias 00h..0Fh
+    timing: {tick_ns: 16.6666667, user_buf_bytes: 64}
     doc: HS / FS / LS packet transmitter, amplitude DAC (MCP4821), terminations
     registers:
       - {name: ID, addr: 0x00, access: ro, const: 0x54}
@@ -168,6 +171,7 @@ blocks:
       params: {AW: 13}
     addr_bits: 8
     capture: {aw: 13, word_bits: 32}
+    timing: {sample_ps: 520.833333, squelch_sample_ps: 1041.66667}
     doc: line taps, HS receiver, squelch / disconnect thresholds (MCP4822), capture
     registers:
       - {name: ID, addr: 0x00, access: ro, const: 0x52}
@@ -280,6 +284,7 @@ blocks:
       clk: clk
       params: {}
     addr_bits: 8
+    timing: {fcnt_gate_ref_cycles: 16384, adc_period_us: 20, lock_time_unit_us: 1}
     doc: ADF4002 + discrete VCO + CDCM1804, open-loop DAC (MCP4821), VTUNE ADC (MCP3201)
     registers:
       - {name: ID, addr: 0x00, access: ro, const: 0x50}
@@ -421,6 +426,7 @@ blocks:
       clk: clk
       params: {IDLY_RST: 19}
     addr_bits: 8
+    timing: {fcnt_gate_clk60_cycles: 1048576, adc_period_us: 20, snapshot_us: 2, idelay_tap_ps: 78.125}
     doc: Alexander-PD CDR, VCO tuning DACs (MCP4822), CDR_CH_OUT ADC (MCP3201), pattern generator and checkers
     registers:
       - {name: ID, addr: 0x00, access: ro, const: 0x43}

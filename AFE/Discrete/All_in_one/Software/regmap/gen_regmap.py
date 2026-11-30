@@ -44,7 +44,7 @@ def gen_py(rm):
         "version": rm.version,
         "protocol": rm.protocol,
         "blocks": {b.name: {"letter": b.letter, "id": b.id, "sw": b.sw, "addr_bits": b.addr_bits,
-                            "capture": b.capture, "doc": b.doc,
+                            "capture": b.capture, "timing": b.timing, "doc": b.doc,
                             "registers": [reg(r) for r in b.registers]}
                    for b in rm.blocks.values()},
     }
@@ -139,6 +139,8 @@ def gen_hpp(rm):
         w("inline constexpr std::uint8_t ADDR_BITS = %d;" % b.addr_bits)
         if b.capture:
             w("inline constexpr std::uint8_t CAPTURE_AW = %d;" % b.capture["aw"])
+        for k, v in b.timing.items():
+            w("inline constexpr double T_%s = %s;" % (k.upper(), cnum(v)))
         for r in b.registers:
             w("inline constexpr std::uint8_t %s = 0x%02X;   // %s, %d bit%s" %
               (r.name, r.addr, r.access, r.width, ", reset 0x%X" % r.reset if r.reset is not None else ""))

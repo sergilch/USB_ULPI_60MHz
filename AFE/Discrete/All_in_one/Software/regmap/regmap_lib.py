@@ -238,7 +238,7 @@ class Register:
 class Block:
     def __init__(self, name, d):
         self.name = name
-        unknown = set(d) - {"letter", "id", "sw", "rtl", "addr_bits", "capture", "doc", "registers"}
+        unknown = set(d) - {"letter", "id", "sw", "rtl", "addr_bits", "capture", "timing", "doc", "registers"}
         if unknown:
             raise RegMapError("%s: unknown keys %s" % (name, sorted(unknown)))
         self.letter = d["letter"]
@@ -249,6 +249,10 @@ class Block:
         self.rtl = d["rtl"]
         self.addr_bits = int(d.get("addr_bits", 8))
         self.capture = d.get("capture")
+        self.timing = dict(d.get("timing") or {})
+        for k, v in self.timing.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise RegMapError("%s: timing %s must be a number" % (name, k))
         self.doc = _ascii(d.get("doc", ""), name)
         self.registers = [Register(r, self) for r in d["registers"]]
         self._check()
