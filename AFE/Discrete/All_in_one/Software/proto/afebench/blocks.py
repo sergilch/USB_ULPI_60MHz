@@ -106,6 +106,37 @@ class TxDriver(BlockDriver):
         self.write("CTRL", v)                                  # GO = 0 first: a clean rising edge
         self.write("CTRL", ctrl.field("GO").put(v, 1))
 
+    PRESETS = ("hs_test_j", "hs_test_k", "hs_test_packet", "chirp_k", "fs_user", "ls_user", "se0_idle", "off")
+
+    def preset(self, name):
+        """T7 one-click settings"""
+        if name not in self.PRESETS:
+            raise ValueError("preset %r: one of %s" % (name, ", ".join(self.PRESETS)))
+        self.stop()
+        if name == "off":
+            self.idle()
+            self.write("TERM", 0)
+            return
+        self.set(CTRL={"DRV_DIS": 0, "SYNC_DIS": 0})
+        if name in ("hs_test_j", "hs_test_k", "hs_test_packet", "se0_idle"):
+            self.set(TERM={"DP_PULLUP_EN": 0, "HS_TERM_EN": 1, "FS_RX_EN": 0})
+        if name == "hs_test_j":
+            self.start("TEST_J", "HS", rpt=True, length=64, gap=0)
+        elif name == "hs_test_k":
+            self.start("TEST_K", "HS", rpt=True, length=64, gap=0)
+        elif name == "hs_test_packet":
+            self.start("TEST_PACKET", "HS", rpt=True, gap=256)
+        elif name == "chirp_k":                                # device chirp: pull-up on, termination off
+            self.set(TERM={"DP_PULLUP_EN": 1, "HS_TERM_EN": 0, "FS_RX_EN": 1})
+            self.start("CHIRP_K", "HS", rpt=False, length=60000)
+        elif name in ("fs_user", "ls_user"):
+            self.set(TERM={"DP_PULLUP_EN": 0, "HS_TERM_EN": 0, "FS_RX_EN": 1})
+            if "user_buffer" not in self.calib:
+                from . import usb
+                self.load_buffer(usb.sof(0x123))
+            n = len(self.calib["user_buffer"])
+            self.start("USER", "FS" if name == "fs_user" else "LS", rpt=True, length=n, gap=6000)
+
     def stop(self):
         self.set(CTRL={"GO": 0, "RPT": 0})
 

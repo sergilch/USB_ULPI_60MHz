@@ -1,0 +1,46 @@
+id: pll_bringup
+title: "PLL bring-up (P10)"
+src: "PLL/doc/pll_board.md 10"
+block: PLL
+steps:
+  - id: power
+    title: "rails"
+    kind: manual
+    measure:
+      - {key: pll.rail.v5a, prompt: "+5V_A", unit: V}
+      - {key: pll.rail.vp, prompt: "VP (ADF4002)", unit: V}
+  - id: status
+    title: "ID, MMCM, CLK_BIT_A alive, lock"
+    kind: auto
+    expect: {block: PLL, reg: STATUS, fields: {MMCM_LOCKED: 1, CLK_ALIVE: 1, PLL_LOCK: 1}}
+  - id: vco_curve
+    title: "VCO tuning curve (P5)"
+    kind: auto
+    text: "Watch J6 with a spectrum analyser: one clean carrier, no spurious oscillation."
+    action: pll_vco_curve
+    args: {step: 50}
+  - id: lock_stats
+    title: "lock time, 50 cycles (P6)"
+    kind: auto
+    action: pll_lock_stats
+    args: {n: 50}
+  - id: reference_cases
+    title: "24 / 19.2 / 26 MHz references (P7)"
+    kind: auto
+    action: pll_reference_cases
+  - id: phase
+    title: "restart phase (P8)"
+    kind: auto
+    action: pll_phase_stats
+    args: {n: 50}
+  - id: stability
+    title: "frequency stability, 60 s (P9)"
+    kind: auto
+    action: pll_stability
+    args: {duration: 60, interval: 1}
+  - id: noise_spurs
+    title: "phase noise and spurs at J6 / J7"
+    kind: manual
+    measure:
+      - {key: pll.spur.ref, prompt: "reference spurs at +-24 MHz", unit: dBc}
+      - {key: pll.pn.100k, prompt: "phase noise at 100 kHz offset", unit: dBc/Hz}

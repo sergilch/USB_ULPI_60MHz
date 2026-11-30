@@ -1,0 +1,14 @@
+id: board_bringup
+title: "all-in-one board bring-up (X-5)"
+src: "SOFTWARE_PLAN.md 3.7; the four board docs, section 10"
+include: [tx_bringup, rx_bringup, pll_bringup, cdr_bringup]
+steps:
+  - id: x3_tx_rx_cdr
+    title: "TX -> RX -> CDR (X-3)"
+    kind: auto
+    action: tx_rx_cdr
+    args: {duration: 2}
+  - id: x4_pll_cdr
+    title: "PLL -> CDR coarse (X-4)"
+    kind: auto
+    action: pll_cdr

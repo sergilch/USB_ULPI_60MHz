@@ -1,6 +1,6 @@
 # AFE Test Bench: PC software for the all-in-one discrete AFE board, development plan
 
-Status: **rev 0.4 (2026-11-30)**. S0 (register maps, limits), S1 (Python transport, protocol, drivers, emulator, CLI) and FW-6 are done; everything else is open. Progress is tracked in the phase table (section 11). The decisions of section 13 are confirmed.
+Status: **rev 0.5 (2026-11-30)**. S0 (register maps, limits), S1 (Python transport, protocol, drivers, emulator, CLI), S2 (functions, cross-block tests, procedures, results) and FW-6 are done; everything else is open. Progress is tracked in the phase table (section 11). The decisions of section 13 are confirmed.
 
 The software tests the discrete USB 2.0 AFE board (`../README.md`), which has four blocks: TX, RX, PLL and CDR. Each board sits on a ZedBoard, and the PC reaches each ZedBoard through its own COM port (a CH340 USB-UART adapter on PMOD JA).
 
@@ -388,13 +388,14 @@ Software/
     test_regmap.py            unittest: schema errors, generator, C++ header, RTL probe + mutations
   proto/                      Python prototype (S1–S3)
     afebench/                 regmap.py limits.py [S0]; transport.py protocol.py blocks.py emulator/ [S1, done];
-                              session.py procedures/ scope/ eye/ report/ [S2–S3]
-    afebench_cli.py           command-line front end (covers rx/pll/cdr_host.py + TX) [S1, done]
-    tests/                    unittest (stdlib; pytest also runs them): protocol, emulator, procedures, decoder goldens
+                              usb.py rxdecode.py session.py results.py sweeps.py cross.py general.py
+                              procedure.py emulator/capture.py emulator/truth.py [S2, done]; scope/ eye/ report/ [S3, S6, S8]
+    afebench_cli.py           command-line front end (covers rx/pll/cdr_host.py + TX) [S1, S2]
+    tests/                    unittest (stdlib; pytest also runs them): protocol, emulator, functions, procedures, decoder parity
   shared/
     lang/en.json ru.json …    UI and procedure texts
     limits/aio_limits.yaml    test limits with sources [S0, done]
-    procedures/*.yaml         step lists of the guided procedures (written with the procedure code, S2)
+    procedures/*.yaml         step lists of the guided procedures (T9, X11, P10, D11, X-5) [S2, done]
     golden/                   recorded transcripts and captures for C++ parity tests
   win/                        Visual Studio 2022 solution (S4–S7)
     AfeBench.sln
@@ -575,7 +576,7 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 |---|---|---|---|---|
 | S0 | Register-map YAML of all four blocks + `check_regmap.py` + code generator; limits from the board docs (§10) and the USB3320 datasheet tables. The procedure step lists moved to S2, where they are written together with the procedure code. | `run_checks.sh`: REGMAP CHECK PASSED on all four controllers, generated files current, C++ header compiles (g++ `-Wall -Wextra -Werror -pedantic`), 24 unit tests | 1 pw | **done** (2026-11-30) |
 | S1 | Python: transport, protocol (4.2), block drivers, emulator, unit tests | All protocol rules tested with fault injection; CLI `status / set / raw` for every block | 2 pw | **done** (2026-11-30): 56 prototype tests; the emulator passes the RTL-checked `check_regmap` operation list of all four blocks; `run_checks.sh` CHECKS PASSED |
-| S2 | Python: sweeps and statistics (T8, X4–X10, P5–P9, D5–D9), guided-switch cross-block tests (X-1…X-4), CSV / JSON results | Every function of section 3 can be run from the CLI against the emulator; **ready for the PCB arrival** | 2 pw | open |
+| S2 | Python: sweeps and statistics (T8, X4–X10, P5–P9, D5–D9), guided-switch cross-block tests (X-1…X-4), CSV / JSON results | Every function of section 3 can be run from the CLI against the emulator; **ready for the PCB arrival** | 2 pw | **done** (2026-11-30): see 11.1; 110 prototype tests; the full board procedure (X-5, 40 steps) passes on the emulator and fails the right steps on emulated bad boards |
 | S2b | Python: two-board session (roles, identify, location paths, TX interlock), cable model in the emulator, Y1–Y9 | Y1–Y9 run against two emulated boards; interlock prevents two talkers | 1.5 pw | open |
 | S3 | **Bring-up on the real boards** with the Python tool: CH340 link check (C7, verified dump), board A and B each through the board docs §10, then the Y tests over the cable; record golden transcripts and captures; correct the emulator with measured behaviour | Board docs §10 executed on both boards; dump error rate known; feedback on hardware issues; golden data committed | 2–3 pw (depends on the boards) | open |
 | S4 | C++ core (`afecore`): port, GoogleTest, parity with the golden data | Parity tests green; emulator in C++ | 3 pw | open |
@@ -586,6 +587,25 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | S9 (later) | Further instruments (DMM, counter, pattern generator) for the remaining [M] steps; scripting console | — | open-ended | idea |
 | FW-6 | `PULLUP` on `uart_rxd`, before the first bring-up | XDC regenerated (done); bitstream rebuild in Vivado (open, not available here) | < 0.1 pw | **XDC done**, bitstream open |
 | FW-1…5, 7, 8 | Further FPGA extensions (section 10), in parallel to S1–S2 if accepted | `tb_aio_fpga_top` PASSED | 1–1.5 pw | proposal |
+
+### 11.1 S2 result
+
+- **Functions:** `afebench_cli.py PORT run ID` runs T3, T7, T8, X4 (with X5, X7, X12), X8–X10, X-1…X-4, P5–P9, D5–D9 and R5. `proc` runs T9, X11, P10, D11 and X-5 from `shared/procedures/*.yaml`. The other functions are CLI commands:
+  - C1 `ports`, C3/R4 `watch`, C7 `link-check`;
+  - C8/C12 `profile`, C9 `--log`, C10 `--serial`;
+  - R1 `regs`, R2 `set`/`pulse`, R3 `raw`, R5 `reset-check`;
+  - T2 `tx-packet`, offline X5 `decode`.
+  Results go to JSON and CSV (in the host scripts' column formats) and the calibration DB per board.
+- **Left for later phases:**
+  - C2 (auto-reconnect), C6 (LED dashboard; the LED per block is fixed in S3), X6 and Q5 (viewers): GUI, S5;
+  - C11 and Y1–Y9: S2b;
+  - HTML report: S6;
+  - FS decoding in X5 (the extension): with real FS captures in S3.
+- **Decoder:** `rxdecode.py` gives the same packet tables as `Receiver/host/rx_decode.py` on the same captures (parity test).
+- **Emulator:** the capture buffer now holds sampled line data (packets with NRZI, stuffing, SYNC / EOP, jitter, rate offset, master/slave interleave with a path skew, SQUELCH_A / DISC_A). Manual readings are answered from a ground-truth table, so procedures run unattended in tests.
+- **Findings for S3** (risks SR16, SR17):
+  - The squelch trip (100–150 mV) cannot be reached with TX_AMP alone: its codes 960–1410 give 640–940 mV with one termination and 320–470 mV with both. X-2 uses DAC override codes of about 150–225.
+  - The TAP_S optimisation has a second criterion besides the decode errors: the fraction of RX_OUT edges between slave and master sample, which measures the path skew directly (ideal 0.5). This needs edges that slide over the 0.52 ns grid.
 
 Total for v1.0: about **22–25 pw** (two-board support +2.5 pw, oscilloscope module +3 pw, longer bring-up).
 
@@ -612,6 +632,8 @@ Critical path: the PCB arrival → S3. S0–S2b should be finished before the bo
 | SR13 | The two CH340 adapters swap COM numbers or USB ports | Mapping by USB location path, warning on change, identify step (C11); the board serial in every result |
 | SR14 | Both boards drive the line at once (wrong switch, a test aborted mid-way) | TX interlock in the session; on abort, every TX is set idle first; the emulator flags two talkers |
 | SR15 | The scope's bandwidth is too low for a meaningful HS eye | Bandwidth requirements in 3.10; the report states the scope's bandwidth and marks results below 2.5 GHz as indicative |
+| SR16 | The squelch calibration (X-2) needs 100–150 mV. TX_AMP reaches only 320–470 mV even with both terminations, so X-2 uses TX DAC override codes of about 150–225 (V_CTL 75–110 mV). The HS current source may not be linear that low. | S3: measure the amplitude at those codes with the scope ([M] reading in X-2, which replaces the nominal value); otherwise use an attenuator or an external source of known amplitude |
+| SR17 | The TX and the capture may share one FPGA clock. The RX_OUT edges would then be phase-locked to the 0.52 ns sample grid, the interleave skew estimate would be meaningless, and the X12 eye would show only the grid. | S3 checks the edge spread in a capture. Without it, the tap sweep uses the decode error count alone (already the first criterion), and the digital eye is marked indicative |
 
 ---
 

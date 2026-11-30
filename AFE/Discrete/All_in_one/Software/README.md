@@ -7,9 +7,10 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | Phase | State |
 |---|---|
 | S0 register maps, limits | **done**: `run_checks.sh` → CHECKS PASSED |
-| S1 transport, protocol, drivers, emulator, CLI | **done**: 56 prototype tests, emulator conformant with the RTL-checked operation lists |
+| S1 transport, protocol, drivers, emulator, CLI | **done**: emulator conformant with the RTL-checked operation lists |
+| S2 functions, cross-block tests, procedures, results | **done**: every section-3 function runs from the CLI against the emulator; the full board procedure passes there; 110 prototype tests |
 | FW-6 `uart_rxd` pull-up | XDC done (`../fpga/gen_xdc.py`); takes effect with the next bitstream |
-| S2… | open |
+| S2b two boards, S3 bring-up… | open |
 
 ## Layout
 
@@ -24,9 +25,17 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | `proto/afebench/transport.py` | Serial (pyserial), TCP, emulator (virtual clock, line timing), record / replay |
 | `proto/afebench/protocol.py` | `Link`: guarded read batches, latched multi-byte order, verified writes, RMW without pulse bits, chunked / verified RX dump, resync, link check |
 | `proto/afebench/blocks.py` | Typed TX / RX / PLL / CDR drivers with shadows and unit conversions; `driver_for`, `wait_for_block` |
-| `proto/afebench/emulator/` | Emulated board: RTL-faithful register files, SW1:SW0 select with the quiet rule, line model, block behaviour models, fault injection |
-| `proto/afebench_cli.py` | CLI: `id`, `link-check`, `status`, `regs`, `set`, `pulse`, `raw`, `capture`, `serve-emu` |
-| `proto/tests/` | Prototype tests (limits, transport, protocol with fault injection, emulator conformance, CLI) |
+| `proto/afebench/emulator/` | Emulated board: RTL-faithful register files, SW1:SW0 select with the quiet rule, line model, block behaviour models, sampled capture buffer (`capture.py`), fault injection, answers to manual readings (`truth.py`) |
+| `proto/afebench/usb.py` | Packets as the FPGA builds them (Test_Packet ROM, PRBS7, tokens, CRC5 / CRC16), line coding; packet editor backend (T2) |
+| `proto/afebench/rxdecode.py` | Capture decoder: port of `Receiver/host/rx_decode.py` (parity-tested), plus compare (X7), digital eye (X12), interleave skew |
+| `proto/afebench/session.py` | One board: guided block switch (C4), drivers with shadows, operator (console / emulator / script), calibration |
+| `proto/afebench/results.py` | Result (table, derived values, verdicts against the limits; JSON + CSV) and the calibration DB per board |
+| `proto/afebench/sweeps.py`, `cross.py` | The automatic functions of plan section 3 (T3, T7, T8, X4–X10, P5–P9, D5–D9) and the cross-block tests X-1…X-4 |
+| `proto/afebench/general.py` | Ports (C1), profiles (C8), reset / integrity checks (R5, C12), decoded session log (C9) |
+| `proto/afebench/procedure.py` | Procedure runner (Q1): steps from `shared/procedures/`, per-step verdicts, resume |
+| `proto/afebench_cli.py` | CLI: registers, functions (`run`), procedures (`proc`), profiles, captures, offline decoding, `serve-emu` |
+| `proto/tests/` | Prototype tests: limits, transport, protocol with fault injection, emulator conformance, packets and decoder parity, functions on good and bad emulated boards, procedures, CLI |
+| `shared/procedures/` | Step lists of the bring-up procedures (T9, X11, P10, D11, board X-5) |
 | `shared/limits/aio_limits.yaml` | Test limits with sources (board docs §10, USB3320 datasheet tables) |
 | `win/afecore/include/afe/regmap_gen.hpp` | Generated C++ register map |
 | `win/afecore/tests/regmap_static_test.cpp` | Compile-time checks of the generated header |
@@ -53,7 +62,17 @@ python3 afebench_cli.py COM7 pulse CTRL.CLR
 python3 afebench_cli.py COM7 raw "W 0D 02" "R 0D"
 python3 afebench_cli.py COM7 --block RX capture -o cap.txt         # waits for SW1:SW0 = 01
 python3 afebench_cli.py emu serve-emu --tcp 5555 --sw 3            # emulated board for other tools
+
+python3 afebench_cli.py functions                                  # section-3 functions and their parameters
+python3 afebench_cli.py COM7 --serial AIO-001 run P5 step=50       # one function -> results/P5_*.json + .csv
+python3 afebench_cli.py COM7 --serial AIO-001 run X-2              # guided switches TX <-> RX
+python3 afebench_cli.py COM7 --serial AIO-001 proc board_bringup   # the whole board, resumable (--resume)
+python3 afebench_cli.py emu proc board_bringup                     # the same against the emulator
+python3 afebench_cli.py decode cap.txt --expect test_packet        # offline: decode, compare, digital eye
+python3 afebench_cli.py none tx-packet --token SETUP 0 0           # packet with CRC (with a PORT: loaded)
 ```
+
+On the bench, guided steps ask on the terminal ("Set SW1:SW0 = 01", manual readings with units; Enter skips, `q` cancels). With an `emu` port, the emulator answers them. Each `emu` command starts a fresh board; for state that lasts across commands use `serve-emu` and `tcp:127.0.0.1:5555`. Results go to `--out` (default `results/`, git-ignored), the calibration DB per board serial to `results/calib/`.
 
 A real port needs `pyserial` (`pip install pyserial`).
 

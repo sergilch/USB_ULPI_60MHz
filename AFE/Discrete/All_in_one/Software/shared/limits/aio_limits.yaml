@@ -51,6 +51,7 @@ limits:
   tx.unpowered.r_rail: {desc: "3P3V / VADJ to GND, unpowered", unit: ohm, kind: limit, min: 100, src: "tx_board.md 10.1"}
   tx.supply.i_3p3v:    {desc: "3P3V current of the TX block", unit: A, kind: info, typ: 0.15, src: "tx_board.md 10.2"}
   tx.bias.v_rs:        {desc: "V(+3V3A) - V(ET) at V_CTL = 0.600 V (18.9 mA in Rs)", unit: mV, kind: limit, min: 281.2, max: 286.8, typ: 284, src: "tx_board.md 10.4 (+-1 %)"}
+  tx.bias.v_ctl_table: {desc: "V_CTL against the code table 1200 + 30 x (TX_AMP - 8), worst step", unit: "%", kind: limit, min: -1.25, max: 1.25, src: "tx_board.md 10.4 (2.5 % per step); window: half a step (software plan)"}
   tx.bias.v_ctl_nom:   {desc: "V_CTL at TX_AMP = 8", unit: V, kind: info, typ: 0.600, src: "tx_board.md 10.4"}
   tx.hs.drv_dis:       {desc: "line level with drv_dis = 1 (each wire)", unit: mV, kind: limit, min: -10, max: 10, src: "tx_board.md 10.5"}
   tx.chirp.dm:         {desc: "chirp K level on DM against a host", unit: mV, kind: info, typ: 800, src: "tx_board.md 10.7"}

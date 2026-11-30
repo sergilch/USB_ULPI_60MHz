@@ -76,16 +76,26 @@ class TxModel(Model):
         if pat == 0:
             return 56                        # Test_Packet body
         n = self.regs.get("LEN")
+        if pat == 5:
+            return n + 3                     # DATA0, LEN PRBS7 bytes, CRC16
         return max(1, min(64, n)) if pat == 1 else max(1, n)
 
     def packet_time(self):
+        """line time of one packet: the stuffed line bits of usb.line_bits (cached)"""
         sp = self.speed()
-        sync = 0 if self.regs.f("CTRL", "SYNC_DIS") else self.SYNC_BYTES[sp]
-        nbits = (self.body_bytes() + sync) * 8 + 8          # + EOP / stuffing allowance
-        return nbits / self.RATE[sp]
+        pat = self.regs.f("PATTERN", "PATTERN")
+        sync = not self.regs.f("CTRL", "SYNC_DIS")
+        n = self.regs.get("LEN")
+        key = (sp, pat, sync, n, bytes(self.buf) if pat == 1 else b"")
+        if key != getattr(self, "_pt_key", None):
+            from .. import usb
+            pkt = usb.tx_packet(pat, n, bytes(self.buf))
+            nbits = len(usb.line_bits(pkt, hs=sp == 0, sync=sync)) if pkt is not None else max(1, n) * 8
+            self._pt_key, self._pt = key, nbits / self.RATE[sp]
+        return self._pt
 
     def cycle_time(self):
-        return self.packet_time() + self.regs.get("GAP") * TICK
+        return self.packet_time() + (self.regs.get("GAP") + 4) * TICK       # + tx_seq pipeline ticks
 
     def update_dac(self):
         ovr = self.regs.get("DAC")
@@ -166,6 +176,8 @@ class RxModel(Model):
         self.trig_addr = 0
         self.capture_id = 0
         self.last_bursts = 0
+        self.trig_src = 0
+        self.cap = None                     # capture words, built on the first dump after a trigger
 
     def sq_trip_mv(self):
         return self.board.p.sq_ratio * self.regs.get("DAC_SQ")
@@ -194,6 +206,8 @@ class RxModel(Model):
         self.armed, self.done = False, True
         self.capture_id += 1
         self.trig_addr = (self.capture_id * 2731 + 517) & 0x1FFF
+        self.trig_src = self.regs.f("TRIG", "SRC")
+        self.cap = None
 
     def on_pulse(self, field, t):
         if field.name == "ARM":
@@ -218,11 +232,12 @@ class RxModel(Model):
         return 0
 
     def dump_word(self, index):
-        """synthetic capture word (S1); S2 fills the buffer with real line samples"""
-        aw = (1 << 13) - 1
-        a = (self.trig_addr - self.regs.get("PRE") + index) & aw
-        x = (a * 0x9E3779B1 + self.capture_id * 0x85EBCA6B) & 0xFFFFFFFF
-        return x
+        """word `index` of the dump (0 = trigger word - PRE): the line as sampled at
+        the trigger (capture.build; the line state at the first dump word is used)"""
+        if self.cap is None:
+            from .capture import build
+            self.cap = build(self.board, self.regs, self.trig_src, 1 << 13, seed=self.capture_id)
+        return self.cap[index & 0x1FFF]
 
 
 # ====================================================================== PLL

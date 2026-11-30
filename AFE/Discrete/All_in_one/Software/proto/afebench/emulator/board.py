@@ -47,6 +47,10 @@ class BoardParams:
     cdr_pull_ppm: float = 2500.0   # lock range of the first-order loop
     cdr_eye_center: int = 19
     cdr_eye_half: int = 7
+    rx_jitter_ps: float = 60.0     # RMS edge jitter of RX_OUT in captures
+    rx_ppm: float = 30.0           # TX bit rate against the capture clock: lets the edges slide over
+                                   # the 0.52 ns sample grid (on one FPGA it may be 0; S3 finds out)
+    rx_skew_ps: float = 60.0       # slave path minus master path delay at equal taps (best TAP_S - TAP_M = 6)
     host_load: bool = False        # R134 / R135 (45 ohm to GND) fitted
     vbus: bool = False             # nobody supplies VBUS on the bench
 

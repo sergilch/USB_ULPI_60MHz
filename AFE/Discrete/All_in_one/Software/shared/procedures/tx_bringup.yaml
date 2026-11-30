@@ -1,0 +1,104 @@
+id: tx_bringup
+title: "TX bring-up (T9)"
+src: "Transmitter/doc/tx_board.md 10, steps 3-9"
+block: TX
+steps:
+  - id: id_lock
+    title: "ID and MMCM lock"
+    kind: auto
+    text: "The bitstream is loaded; the carrier LED of led_locked is on."
+    expect: {block: TX, reg: STATUS, fields: {MMCM_LOCKED: 1}}
+  - id: reset_values
+    title: "registers at their reset values"
+    kind: auto
+    action: reset_check
+    args: {names: [TX]}
+  - id: bias
+    title: "bias: V(+3V3A) - V(ET) at V_CTL = 0.600 V"
+    kind: manual
+    set: {block: TX, regs: {TRIM_TX: 8, DAC: 0}}
+    measure:
+      - {key: tx.bias.v_rs, prompt: "V(+3V3A) - V(ET) (DMM)", unit: mV}
+  - id: v_ctl_table
+    title: "V_CTL for TX_AMP 0..15"
+    kind: manual
+    action: tx_amp_steps
+    args: {what: v_ctl, start: false, dwell: 0.05}
+  - id: hs_test_j
+    title: "HS static: Test_J"
+    kind: manual
+    confirm: "Fit R134 / R135 (45 ohm host load, DNP) or connect a host on the USB-C cable"
+    action: tx_preset
+    args: {name: hs_test_j}
+    measure:
+      - {key: usb.hs.vhsoh, prompt: "DP level, Test_J", unit: mV, label: "DP (J)"}
+      - {key: usb.hs.vhsol, prompt: "DM level, Test_J", unit: mV, label: "DM (J)"}
+  - id: hs_test_k
+    title: "HS static: Test_K"
+    kind: manual
+    action: tx_preset
+    args: {name: hs_test_k}
+    measure:
+      - {key: usb.hs.vhsoh, prompt: "DM level, Test_K", unit: mV, label: "DM (K)"}
+      - {key: usb.hs.vhsol, prompt: "DP level, Test_K", unit: mV, label: "DP (K)"}
+  - id: drv_dis
+    title: "drv_dis: both lines idle"
+    kind: manual
+    set: {block: TX, regs: {CTRL: {DRV_DIS: 1}}}
+    measure:
+      - {key: tx.hs.drv_dis, prompt: "DP with drv_dis = 1", unit: mV, label: "DP"}
+      - {key: tx.hs.drv_dis, prompt: "DM with drv_dis = 1", unit: mV, label: "DM"}
+  - id: hs_eye
+    title: "HS eye (scope, template 1)"
+    kind: manual
+    text: "Test_Packet with repeat and a gap. Differential probe >= 4 GHz at the connector, or a USB-C -> SMA fixture into 50 ohm with R134 / R135 removed."
+    action: tx_preset
+    args: {name: hs_test_packet}
+    measure:
+      - {key: usb.hs.thsr, prompt: "HS rise time 10-90 % (0x00 / 0xFF sequences)", unit: ps}
+      - {key: usb.hs.thsf, prompt: "HS fall time 10-90 %", unit: ps}
+  - id: chirp
+    title: "chirp K, 1 ms"
+    kind: manual
+    action: tx_preset
+    args: {name: chirp_k}
+    measure:
+      - {key: tx.chirp.dm, prompt: "DM level during the chirp, against a host", unit: mV}
+  - id: fs_edges
+    title: "FS edges, matching, crossover (50 pF, 15 k pull-downs, 1.5 k pull-up)"
+    kind: manual
+    confirm: "Fit the FS fixture: 50 pF per wire, PD_EN0 / PD_EN1, 1.5 k pull-up"
+    action: tx_preset
+    args: {name: fs_user}
+    measure:
+      - {key: usb.fs.tfr, prompt: "FS rise time", unit: ns}
+      - {key: usb.fs.tff, prompt: "FS fall time", unit: ns}
+      - {key: usb.fs.tfrfm, prompt: "FS rise / fall matching", unit: "%"}
+      - {key: tx.fsls.vcrs, prompt: "FS crossover voltage (worst transition)", unit: V}
+  - id: ls_edges
+    title: "LS edges, matching, crossover (50-600 pF, 1.5 k D- pull-up)"
+    kind: manual
+    confirm: "Fit the LS fixture: 50 / 600 pF per wire, 1.5 k D- pull-up"
+    action: tx_preset
+    args: {name: ls_user}
+    measure:
+      - {key: usb.ls.tlr, prompt: "LS rise time", unit: ns}
+      - {key: usb.ls.tlf, prompt: "LS fall time", unit: ns}
+      - {key: usb.ls.tlrfm, prompt: "LS rise / fall matching", unit: "%"}
+      - {key: tx.fsls.vcrs, prompt: "LS crossover voltage (worst transition)", unit: V, label: "LS VCRS"}
+  - id: line_receivers
+    title: "STATUS RXDP / RXDM follow the line"
+    kind: auto
+    action: tx_line_check
+  - id: terminations
+    title: "DP pull-up and pull-downs"
+    kind: manual
+    set: {block: TX, regs: {CTRL: {GO: 0, RPT: 0}, TERM: {DP_PULLUP_EN: 1, HS_TERM_EN: 0, PD_EN0: 0, PD_EN1: 0, FS_RX_EN: 0}}}
+    measure:
+      - {key: tx.term.dp_pullup, prompt: "DP with DP_PULLUP_EN, open circuit", unit: V}
+      - {key: usb.rpd, prompt: "PD_EN0 / PD_EN1 pull-down (ohmmeter, unpowered, or from the line level)", unit: kohm}
+  - id: tx_off
+    title: "TX off"
+    kind: auto
+    action: tx_preset
+    args: {name: "off"}
