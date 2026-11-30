@@ -11,7 +11,7 @@ deselected block survives (C5).  The operator is the person at the bench:
                     emulator's ground truth (or skips them), so every function and
                     procedure also runs unattended against the emulator
   ScriptOperator    answers from a dict / list (tests, scripted runs)
-S2b extends this to two boards (roles A / B, TX interlock).
+Two boards: bench.Bench sets role, board label and the TX interlock.
 """
 import os
 import sys
@@ -33,8 +33,8 @@ class Operator:
         """make SW1:SW0 select `block` (show the instruction / flip the switches)"""
         raise NotImplementedError
 
-    def measure(self, key, prompt, unit):
-        """an [M] reading; None = skipped"""
+    def measure(self, key, prompt, unit, role=None):
+        """an [M] reading on board `role`; None = skipped"""
         return None
 
     def confirm(self, text):
@@ -54,12 +54,13 @@ class ConsoleOperator(Operator):
     def ask_switch(self, session, block):
         b = regmap.BLOCKS[block]
         self.out.write("\n>>> Set SW1:SW0 = %d%d (%s block) on board %s, then wait ...\n"
-                       % (b.sw >> 1, b.sw & 1, block, session.serial))
+                       % (b.sw >> 1, b.sw & 1, block, session.board_label))
         self.out.flush()
 
-    def measure(self, key, prompt, unit):
+    def measure(self, key, prompt, unit, role=None):
+        where = "board %s: " % role if role else ""
         while True:
-            a = self.inp("[M] %s [%s] (Enter = skip, q = cancel): " % (prompt, unit)).strip()
+            a = self.inp("[M] %s%s [%s] (Enter = skip, q = cancel): " % (where, prompt, unit)).strip()
             if not a:
                 return None
             if a.lower() == "q":
@@ -87,6 +88,8 @@ class EmulatorOperator(Operator):
         self.boards = boards if isinstance(boards, dict) else {"A": boards}
         first = next(iter(self.boards.values()))
         self.truth = default_truth(first)
+        for role, b in self.boards.items():                     # per board: "<key>@A"
+            self.truth.update({"%s@%s" % (k, role): v for k, v in default_truth(b).items()})
         self.truth.update(truth or {})
         self.answer_manual = answer_manual
         self.hooks = CONFIRM_HOOKS if hooks is None else hooks
@@ -100,11 +103,11 @@ class EmulatorOperator(Operator):
         b.set_switches(regmap.BLOCKS[block].sw)
         self.log.append(("switch", session.role, block))
 
-    def measure(self, key, prompt, unit):
+    def measure(self, key, prompt, unit, role=None):
         self.log.append(("measure", key, prompt))
         if not self.answer_manual:
             return None
-        f = self.truth.get(key)
+        f = self.truth.get("%s@%s" % (key, role), self.truth.get(key))
         return f() if callable(f) else f
 
     def confirm(self, text):
@@ -133,9 +136,9 @@ class ScriptOperator(Operator):
         if self.on_switch:
             self.on_switch(block)
 
-    def measure(self, key, prompt, unit):
+    def measure(self, key, prompt, unit, role=None):
         self.log.append(("measure", key))
-        return self.answers.get(key)
+        return self.answers.get("%s@%s" % (key, role), self.answers.get(key))
 
     def confirm(self, text):
         self.log.append(("confirm", text))
@@ -160,6 +163,8 @@ class Session:
         self.drivers = {}
         self.switch_timeout = switch_timeout
         self.results = []
+        self.bench = None
+        self.board_label = serial
 
     @property
     def clock(self):
@@ -198,9 +203,13 @@ class Session:
             self.clock.sleep(0.05)
         raise BlockMismatch(want, self.link.read_id())
 
+    def measure(self, key, prompt, unit):
+        """an [M] reading on this board (the operator knows the role)"""
+        return self.op.measure(key, prompt, unit, role=self.role if self.bench else None)
+
     def new_result(self, func, title, block=None, **kw):
         from .results import Result
-        r = Result(func, title, block=block, board=self.serial, limits=self.limits, **kw)
+        r = Result(func, title, block=block, board=self.board_label, limits=self.limits, **kw)
         self.results.append(r)
         return r
 

@@ -87,12 +87,15 @@ class BlockDriver:
 class TxDriver(BlockDriver):
     NAME = "TX"
     SPEEDS = {"HS": 0, "FS": 1, "LS": 2, "FS_RATE": 3}
+    before_start = None                     # two boards: Bench.interlock (SR14), called before driving
 
     @staticmethod
     def amp_code(tx_amp):
         return 1200 + (tx_amp - 8) * 30
 
     def start(self, pattern="TEST_PACKET", speed="HS", rpt=True, length=None, gap=None):
+        if self.before_start is not None and not self.field("CTRL", "DRV_DIS", fresh=False):
+            self.before_start(self)
         if length is not None:
             self.write("LEN", length)
         if gap is not None:

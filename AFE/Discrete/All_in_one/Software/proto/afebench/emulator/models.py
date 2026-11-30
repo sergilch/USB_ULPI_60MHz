@@ -65,7 +65,9 @@ class TxModel(Model):
         self.pkts_done = 0                  # packets finished before the current run
         self.buf = bytearray(64)
         self.dac_code = 1200
-        self.hs_bursts = 0                  # HS packets put on the line (for the line model)
+        self.hs_bursts = 0                  # HS packets put on the line (CDR data)
+        self.bursts = 0                     # packets / patterns of any speed (squelch, disconnect, edges)
+        self.t_stop = -1.0                  # end of the last run (single shots: the RX sees them at the end)
 
     # --- configuration ---
     def speed(self):
@@ -118,14 +120,21 @@ class TxModel(Model):
     def _stop(self, t):
         self.pkts_done = self.packets_total(t)
         self.running = False
+        self.t_stop = t
 
     def _step(self, t0, t1):
         n0 = self.packets_total(t0)
         on_line = self.drives_line(t0) and self.speed() == 0 and self.regs.f("PATTERN", "PATTERN") != 4
+        on_any = self.drives_line(t0)
         if self.running and self.single and t1 >= self.t_start + self.packet_time():
-            self._stop(t1)
+            self.pkts_done += 1                     # exactly one (no float rounding at the end)
+            self.running = False
+            self.t_stop = self.t_start + self.packet_time()
+        n = self.packets_total(t1) - n0
         if on_line:
-            self.hs_bursts += self.packets_total(t1) - n0
+            self.hs_bursts += n
+        if on_any:
+            self.bursts += n
 
     def drives_line(self, t):
         return self.running and not self.regs.f("CTRL", "DRV_DIS")
@@ -141,6 +150,8 @@ class TxModel(Model):
                     self._stop(t)
                 self.running, self.t_start = True, t
                 self.single = not (new & 2)
+                if not (new >> 5) & 1:                  # DRV_DIS = 0: it will drive the line
+                    self.board.line.note_start(self.board, t)
             elif not go1 and go0 and self.running and not self.single:
                 self._stop(t)
         elif reg.name in ("TRIM_TX", "DAC"):
@@ -177,7 +188,7 @@ class RxModel(Model):
         self.capture_id = 0
         self.last_bursts = 0
         self.trig_src = 0
-        self.cap = None                     # capture words, built on the first dump after a trigger
+        self.cap = None                     # capture words, built at the trigger
 
     def sq_trip_mv(self):
         return self.board.p.sq_ratio * self.regs.get("DAC_SQ")
@@ -187,12 +198,13 @@ class RxModel(Model):
 
     def _step(self, t0, t1):
         line = self.board.line
-        bursts = line.hs_bursts(t1)
+        bursts = line.bursts(t1)
         n = bursts - self.last_bursts
         self.last_bursts = bursts
         if not self.regs.f("CTRL", "RX_EN"):
             return
-        amp = line.hs_amplitude_mv(self.board)
+        self.talker = line.recent_talker(t1, window=max(0.005, t1 - t0)) if n > 0 else line.recent_talker(t1)
+        amp = line.amplitude_mv(self.board, self.talker) if n > 0 and self.talker is not None else 0.0
         sq = n if (n > 0 and amp > self.sq_trip_mv()) else 0
         dc = n if (n > 0 and amp > self.dc_trip_mv()) else 0
         self.sq_cnt = (self.sq_cnt + sq) & 0xFFFF
@@ -203,24 +215,29 @@ class RxModel(Model):
                 self._trigger()
 
     def _trigger(self):
+        """the buffer is frozen at the trigger: the capture words are built from the line now"""
+        from .capture import build
         self.armed, self.done = False, True
         self.capture_id += 1
         self.trig_addr = (self.capture_id * 2731 + 517) & 0x1FFF
         self.trig_src = self.regs.f("TRIG", "SRC")
-        self.cap = None
+        self.cap = build(self.board, self.regs, self.trig_src, 1 << 13, seed=self.capture_id,
+                         talker=getattr(self, "talker", None))
 
     def on_pulse(self, field, t):
         if field.name == "ARM":
             self.armed, self.done = True, False
             if self.regs.f("TRIG", "SRC") == 0:
+                self.talker = self.board.line.recent_talker(t)
                 self._trigger()
 
     def ro_value(self, reg, t):
         if reg == "STATUS":
             line = self.board.line
             en = self.regs.f("CTRL", "RX_EN")
-            active = en and line.hs_active(t) and line.hs_amplitude_mv(self.board) > self.sq_trip_mv()
-            disc = en and line.hs_active(t) and line.hs_amplitude_mv(self.board) > self.dc_trip_mv()
+            amp = line.amplitude_mv(self.board) if line.active(t) else 0.0
+            active = en and amp > self.sq_trip_mv()
+            disc = en and amp > self.dc_trip_mv()
             return (1 | (1 << 1) | (self.armed << 2) | (self.done << 3) | (self.board.vbus << 4)
                     | ((0 if active else 1) << 5) | ((1 if disc else 0) << 6))
         if reg == "TRIG_ADDR":
@@ -232,11 +249,9 @@ class RxModel(Model):
         return 0
 
     def dump_word(self, index):
-        """word `index` of the dump (0 = trigger word - PRE): the line as sampled at
-        the trigger (capture.build; the line state at the first dump word is used)"""
+        """word `index` of the dump (0 = trigger word - PRE): the line as sampled at the trigger"""
         if self.cap is None:
-            from .capture import build
-            self.cap = build(self.board, self.regs, self.trig_src, 1 << 13, seed=self.capture_id)
+            return 0                                # never triggered
         return self.cap[index & 0x1FFF]
 
 
@@ -398,6 +413,14 @@ class CdrModel(Model):
     def ppm(self, t):
         return (self.free_hz(t) / F_HS - 1) * 1e6
 
+    def data_ppm(self, t):
+        """rate of the incoming data: the own FPGA pattern, or the talker on the line"""
+        if self.data_source() == "rx":
+            tk = self.board.line.talkers(t)
+            if tk:
+                return tk[0].p.clk_ppm
+        return self.board.p.clk_ppm
+
     def locked(self, t):
         if not self.alive() or self.regs.f("CTRL", "FF_SET"):
             return False
@@ -406,10 +429,10 @@ class CdrModel(Model):
             return False
         if src == "rx" and not self.board.line.hs_active(t):
             return False
-        return abs(self.ppm(t)) < self.board.p.cdr_pull_ppm
+        return abs(self.ppm(t) - self.data_ppm(t)) < self.board.p.cdr_pull_ppm
 
     def lost_bits(self, t):
-        return min(31, 3 + int(abs(self.ppm(t)) / 400))
+        return min(31, 3 + int(abs(self.ppm(t) - self.data_ppm(t)) / 400))
 
     def pkt_time(self):
         return (self.regs.get("TXLEN") + 1 + 4 + 2) * 8 / F_HS + 4 * (self.regs.get("TXGAP") + 1) * TICK
@@ -480,10 +503,12 @@ class CdrModel(Model):
             if not self.alive():
                 return 0
             f = self.free_hz(t)
-            if lk:
+            if lk:                                  # pulled towards the data rate
                 mode = self.regs.get("TXMODE")
-                busy = 1.0 if mode in (2, 3) else 0.5
-                f = F_HS + (f - F_HS) * (1 - busy)
+                busy = 1.0 if mode in (2, 3) or self.data_source() == "rx" else 0.5
+                fd = F_HS * (1 + self.data_ppm(t) * 1e-6)
+                f = fd + (f - fd) * (1 - busy)
+            f /= 1 + self.board.p.clk_ppm * 1e-6    # counted against this board's 60 MHz
             return int(round(f / 8 * (1 << 20) / 60e6)) & 0xFFFFFF
         return {"TXPKT": self.txpkt, "RXPKT": self.rxpkt, "RXOK": self.rxok, "LOSTS": self.losts,
                 "LOSTMAX": self.lostmax, "LOSTMIN": self.lostmin if self.rxpkt else 0,

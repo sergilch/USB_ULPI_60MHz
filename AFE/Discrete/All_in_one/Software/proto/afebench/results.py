@@ -13,6 +13,7 @@ import csv
 import datetime
 import json
 import os
+import re
 
 from . import limits as limits_mod
 
@@ -99,7 +100,8 @@ class Result:
         os.makedirs(outdir, exist_ok=True)
         if stem is None:
             ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
-            stem = "%s%s_%s" % (self.func, "_" + self.board if self.board else "", ts)
+            board = re.sub(r"[^A-Za-z0-9_.-]+", "_", self.board or "").strip("_")
+            stem = "%s%s_%s" % (self.func, "_" + board if board else "", ts)
         base = os.path.join(outdir, stem)
         if self.columns and self.rows:
             with open(base + ".csv", "w", newline="") as f:

@@ -138,6 +138,73 @@ def analyse(words, meta):
     return res
 
 
+# ---------------------------------------------------------------- FS / LS (Y6)
+FSLS_SPB = {"FS": 1920.0 / 12.0, "LS": 1920.0 / 1.5}       # samples per bit of the interleaved stream
+
+
+def decode_fsls_bits(bits):
+    """line levels from the first K of SYNC to the last data bit (EOP removed) ->
+    (bytes, status): NRZI, SYNC KJKJKJKK, unstuffing; the end is the end of the bits"""
+    d = [1 if bits[i] == bits[i - 1] else 0 for i in range(1, len(bits))]
+    k, zeros = 0, 0
+    while k < len(d) and not (d[k] == 1 and zeros >= 6):
+        zeros = zeros + 1 if d[k] == 0 else 0
+        k += 1
+    if k >= len(d):
+        return None, "no SYNC"
+    out, run = [], 0
+    for b in d[k + 1:]:
+        if run == 6:
+            if b == 1:
+                return None, "stuffing error"
+            run = 0
+            continue
+        out.append(b)
+        run = run + 1 if b else 0
+    nb = len(out) // 8
+    data = [sum(out[8 * j + i] << i for i in range(8)) for j in range(nb)]
+    return data, "ok" if len(out) % 8 == 0 else "%d extra bits" % (len(out) % 8)
+
+
+def analyse_fsls(words, meta, speed="FS", idle_bits=8):
+    """FS / LS packets: run lengths between RX_OUT edges / samples per bit -> line bits.
+    The EOP's SE0 reads as K on RX_OUT (assumption until S3): the last K run is two bits
+    shorter.  Same table as analyse(); t_on / t_off are not defined at FS."""
+    spb = FSLS_SPB[speed]
+    tap_m, tap_s = int(meta.get("tap_m", 0)), int(meta.get("tap_s", 7))
+    x, _, _ = streams(words, slave_first=tap_s >= tap_m)
+    edges = [k for k in range(1, len(x)) if x[k] != x[k - 1]]
+    res, i = [], 0
+    while i < len(edges):
+        j = i
+        while j + 1 < len(edges) and edges[j + 1] - edges[j] < idle_bits * spb:
+            j += 1
+        grp = edges[i:j + 1]
+        i = j + 1
+        if len(grp) < 4 or x[grp[0]] != 0 or x[grp[-1]] != 1:
+            continue                                   # a burst runs J -> K ... -> J
+        bits = [1]
+        runs = []
+        for a, b in zip(grp, grp[1:]):
+            runs.append([x[a], max(1, int(round((b - a) / spb)))])
+        nb = sum(n for _, n in runs)
+        if runs and runs[-1][0] == 0:
+            runs[-1][1] -= 2                           # the SE0 of the EOP
+        for lvl, n in runs:
+            bits += [lvl] * max(0, n)
+        data, st = decode_fsls_bits(bits)
+        if data is None and (grp[0] < idle_bits * spb or len(x) - grp[-1] < idle_bits * spb):
+            continue                                   # cut off at the buffer start / end
+        rate = nb / ((grp[-1] - grp[0]) * SAMPLE_NS * 1e-3) if nb else None
+        res.append(dict(t_ns=round(grp[0] * SAMPLE_NS, 2), bits=len(bits) - 1,
+                        pid=usb.PID_NAMES.get(data[0], "?") if data else None,
+                        bytes=["%02X" % b for b in data] if data else None,
+                        status=st if data is None else usb.check(data) + ("" if st == "ok" else ", " + st),
+                        t_on_ns=None, t_off_ns=None, disc_ns=[],
+                        rate_mbps=round(rate, 4) if rate else None))
+    return res
+
+
 def good(r):
     return bool(r["bytes"]) and r["status"].split(",")[0].endswith("ok")
 

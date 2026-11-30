@@ -10,7 +10,8 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | S1 transport, protocol, drivers, emulator, CLI | **done**: emulator conformant with the RTL-checked operation lists |
 | S2 functions, cross-block tests, procedures, results | **done**: every section-3 function runs from the CLI against the emulator; the full board procedure passes there; 110 prototype tests |
 | FW-6 `uart_rxd` pull-up | XDC done (`../fpga/gen_xdc.py`); takes effect with the next bitstream |
-| S2b two boards, S3 bring-up… | open |
+| S2b two boards on a cable | **done**: TX interlock, port roles by USB location, cable model, Y1–Y9 against two emulated boards; 127 prototype tests |
+| S3 bring-up… | open |
 
 ## Layout
 
@@ -35,6 +36,8 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | `proto/afebench/procedure.py` | Procedure runner (Q1): steps from `shared/procedures/`, per-step verdicts, resume |
 | `proto/afebench_cli.py` | CLI: registers, functions (`run`), procedures (`proc`), profiles, captures, offline decoding, `serve-emu` |
 | `proto/tests/` | Prototype tests: limits, transport, protocol with fault injection, emulator conformance, packets and decoder parity, functions on good and bad emulated boards, procedures, CLI |
+| `proto/afebench/bench.py` | Two boards: roles A / B, TX interlock, identify, role map `boards.json` by USB location (C11) |
+| `proto/afebench/cable.py` | Cable tests Y1–Y8 and the two-board report Y9 |
 | `shared/procedures/` | Step lists of the bring-up procedures (T9, X11, P10, D11, board X-5) |
 | `shared/limits/aio_limits.yaml` | Test limits with sources (board docs §10, USB3320 datasheet tables) |
 | `win/afecore/include/afe/regmap_gen.hpp` | Generated C++ register map |
@@ -70,6 +73,15 @@ python3 afebench_cli.py COM7 --serial AIO-001 proc board_bringup   # the whole b
 python3 afebench_cli.py emu proc board_bringup                     # the same against the emulator
 python3 afebench_cli.py decode cap.txt --expect test_packet        # offline: decode, compare, digital eye
 python3 afebench_cli.py none tx-packet --token SETUP 0 0           # packet with CRC (with a PORT: loaded)
+
+python3 afebench_cli.py boards assign A COM7 --serial AIO-001      # remember the adapter's USB location
+python3 afebench_cli.py boards assign B COM9 --serial AIO-002
+python3 afebench_cli.py boards                                     # roles, warnings if an adapter moved
+python3 afebench_cli.py map identify B                             # B's TX LED blinks, line stays idle
+python3 afebench_cli.py map cable Y1 --tx B                        # one cable test, B -> A
+python3 afebench_cli.py map --cable-name "USB-C 1 m" cable all     # Y9: Y1-Y7 both directions, one report
+python3 afebench_cli.py COM7 --peer COM9 cable Y4                  # without boards.json
+python3 afebench_cli.py emu2 cable all --quick                     # two emulated boards on a 1 dB cable
 ```
 
 On the bench, guided steps ask on the terminal ("Set SW1:SW0 = 01", manual readings with units; Enter skips, `q` cancels). With an `emu` port, the emulator answers them. Each `emu` command starts a fresh board; for state that lasts across commands use `serve-emu` and `tcp:127.0.0.1:5555`. Results go to `--out` (default `results/`, git-ignored), the calibration DB per board serial to `results/calib/`.

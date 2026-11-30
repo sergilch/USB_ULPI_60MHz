@@ -305,7 +305,7 @@ class Runner:
                 e["verdicts"] += res.verdicts
             for m in st.get("measure") or []:
                 lim = s.limits[m["key"]]
-                v = s.op.measure(m["key"], m.get("prompt", lim.desc), m.get("unit", lim.unit))
+                v = s.measure(m["key"], m.get("prompt", lim.desc), m.get("unit", lim.unit))
                 e["values"][m.get("label") or m["key"]] = v
                 e["verdicts"].append(dict(key=m["key"], label=m.get("label") or lim.desc, value=v, unit=lim.unit,
                                           verdict=SKIPPED if v is None else lim.verdict(v), window=lim.window(),

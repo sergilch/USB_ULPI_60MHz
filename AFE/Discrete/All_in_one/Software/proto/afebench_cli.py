@@ -32,9 +32,17 @@ FUNCTIONS (section 3 of SOFTWARE_PLAN.md; results as JSON / CSV in --out)
                                        build a packet with CRC (T2); with a PORT: load it
     proc NAME [--resume RUN.json] [--only STEP ...] [--stop-on-fail]   procedures (Q1)
     procedures                         list them
+TWO BOARDS (section 3.8; PORT = board A, --peer PORT = board B; or PORT emu2 = two
+emulated boards on one cable; or PORT map = the roles of boards.json)
+    cable Y1..Y8 [--tx A|B] [key=value ...]     one cable test in one direction
+    cable all [--tests Y1 Y4 ...] [--quick]     Y9: every test, both directions, one report
+    identify A|B                       the TX LED of that board blinks (C11)
+    boards [--map boards.json]         roles, USB locations, warnings (offline)
+    boards assign A|B PORT [--serial ID]   remember the adapter's USB location for a role
 OFFLINE
+    boards [assign ...]                see TWO BOARDS
     ports [--all]                      USB serial adapters with type and USB location (C1)
-    decode FILE [--expect test_packet|prbs7:N|HEX ...]   decode a capture (X5, X7, X12)
+    decode FILE [--expect test_packet|prbs7:N|HEX ...] [--speed HS|FS|LS]   decode a capture (X5, X7, X12)
     serve-emu [--tcp 5555] [--sw N]    run an emulated board as a TCP server (real time)
 
 Examples:
@@ -49,7 +57,8 @@ import os
 import re
 import sys
 
-from afebench import blocks, cross, general, procedure, regmap, rxdecode, sweeps, usb
+from afebench import bench as bench_mod
+from afebench import blocks, cable, cross, general, procedure, regmap, rxdecode, sweeps, usb
 from afebench.protocol import Link, LinkError
 from afebench.session import Cancelled, ConsoleOperator, EmulatorOperator, Session
 from afebench.transport import EmulatorTransport, RecordingTransport, SerialTransport, TcpTransport
@@ -80,7 +89,8 @@ FUNCTIONS = {
     "D9": (sweeps.cdr_bathtub, "bathtub / eye scan"),
     "R5": (lambda s, names=None: procedure.ACTIONS["reset_check"](s, names), "reset values"),
 }
-NO_PORT = ("ports", "functions", "procedures", "decode", "tx-packet-offline")
+NO_PORT = ("ports", "functions", "procedures", "decode", "tx-packet-offline", "boards")
+BOARDS_JSON = "boards.json"
 
 
 def open_transport(port, baud):
@@ -251,6 +261,36 @@ def offline(argv):
             print("%-14s %-7s %04X:%04X  location %-12s %s" % (x["device"], x["adapter"], x["vid"] or 0, x["pid"] or 0,
                                                              x["location"] or "-", x["description"]))
         return 0
+    if cmd == "boards":
+        ap = argparse.ArgumentParser(prog="afebench_cli.py boards")
+        ap.add_argument("action", nargs="?", choices=("show", "assign"), default="show")
+        ap.add_argument("role", nargs="?", choices=("A", "B"))
+        ap.add_argument("port", nargs="?")
+        ap.add_argument("--serial")
+        ap.add_argument("--map", default=BOARDS_JSON)
+        a = ap.parse_args(argv[1:])
+        bm = bench_mod.BoardMap(a.map)
+        ports = general.list_ports()
+        if a.action == "assign":
+            if not (a.role and a.port):
+                raise SystemExit("boards assign A|B PORT [--serial ID]")
+            loc = next((p["location"] for p in ports if p["device"] == a.port), None)
+            bm.assign(a.role, a.port, loc, a.serial)
+            print("board %s = %s (USB location %s, serial %s) -> %s" % (a.role, a.port, loc or "unknown",
+                                                                     a.serial or "-", a.map))
+            if loc is None:
+                print("warning: no USB location for %s: the role follows the port name only" % a.port)
+            return 0
+        if not bm.roles:
+            print("no roles in %s: afebench_cli.py boards assign A COM7 --serial AIO-001" % a.map)
+            return 0
+        found, warn = bm.resolve(ports)
+        for role, d in sorted(bm.roles.items()):
+            print("board %s: serial %-10s location %-12s port %-10s now %s" % (
+                role, d.get("serial") or "-", d.get("location") or "-", d.get("port"), found.get(role, "absent")))
+        for w in warn:
+            print("warning: " + w)
+        return 1 if warn else 0
     if cmd == "functions":
         for k, (fn, title) in FUNCTIONS.items():
             print("%-5s %s\n      %s" % (k, title, func_params(fn)))
@@ -265,10 +305,16 @@ def offline(argv):
         ap.add_argument("file")
         ap.add_argument("--expect", nargs="*")
         ap.add_argument("--json", action="store_true")
+        ap.add_argument("--speed", choices=("HS", "FS", "LS"), help="default: the capture header, else HS")
         a = ap.parse_args(argv[1:])
         words, meta = rxdecode.load(a.file)
-        res = rxdecode.analyse(words, meta)
-        out = dict(packets=res, eye=rxdecode.digital_eye(words, meta), interleave=rxdecode.interleave(words, meta))
+        speed = a.speed or meta.get("speed", "HS")
+        if speed == "HS":
+            res = rxdecode.analyse(words, meta)
+            out = dict(packets=res, eye=rxdecode.digital_eye(words, meta), interleave=rxdecode.interleave(words, meta))
+        else:
+            res = rxdecode.analyse_fsls(words, meta, speed)
+            out = dict(packets=res)
         if a.expect:
             exp = a.expect[0] if len(a.expect) == 1 and not all(c in "0123456789abcdefABCDEF" for c in a.expect[0]) \
                 else a.expect
@@ -287,9 +333,14 @@ def offline(argv):
             print("%9.2f ns  %-6s %-18s %4s bytes  t_on %s ns  t_off %s ns  %s" % (
                 r["t_ns"], r["pid"], r["status"], len(b) if b else "-", r["t_on_ns"], r["t_off_ns"],
                 " ".join(b[:8]) + (" ..." if b and len(b) > 8 else "") if b else ""))
-        e, il = out["eye"], out["interleave"]
-        print("digital eye: %s edges, p-p %s ps, rms %s ps;  interleave: odd fraction %s, skew %s ps" % (
-            e["edges"], e["pp_ps"], e["rms_ps"], il["odd_fraction"], il["skew_ps"]))
+        if speed != "HS":
+            rates = [r["rate_mbps"] for r in res if r.get("rate_mbps")]
+            if rates:
+                print("%s bit rate from the edges: %.4f Mb/s" % (speed, sum(rates) / len(rates)))
+        else:
+            e, il = out["eye"], out["interleave"]
+            print("digital eye: %s edges, p-p %s ps, rms %s ps;  interleave: odd fraction %s, skew %s ps" % (
+                e["edges"], e["pp_ps"], e["rms_ps"], il["odd_fraction"], il["skew_ps"]))
         if "compare" in out:
             c = out["compare"]
             print("compare: %d of %d decoded packets match, %d bit errors, expected in order: %s" % (
@@ -315,6 +366,10 @@ def main(argv=None):
                     help="auto: emulator answers guided steps (emu ports), console: ask")
     ap.add_argument("--log", help="write the decoded transcript (C9) to this file")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
+    ap.add_argument("--peer", help="board B's port (two-board commands)")
+    ap.add_argument("--peer-serial", default=None, help="board B's serial number")
+    ap.add_argument("--map", default=BOARDS_JSON, help="role map for PORT map")
+    ap.add_argument("--cable-name", default="", help="cable type / length for the report, e.g. 'USB-C 1 m'")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("id")
     s = sp.add_parser("link-check")
@@ -361,6 +416,14 @@ def main(argv=None):
     s.add_argument("--resume")
     s.add_argument("--only", nargs="+")
     s.add_argument("--stop-on-fail", action="store_true")
+    s = sp.add_parser("cable")
+    s.add_argument("test", help="Y1..Y8 or all")
+    s.add_argument("params", nargs="*")
+    s.add_argument("--tx", choices=("A", "B"), default="A", help="transmitting board")
+    s.add_argument("--tests", nargs="+", default=["Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"])
+    s.add_argument("--quick", action="store_true", help="short dwell / duration settings")
+    s = sp.add_parser("identify")
+    s.add_argument("role", choices=("A", "B"))
     s = sp.add_parser("serve-emu")
     s.add_argument("--tcp", type=int, default=5555)
     s.add_argument("--sw", type=int, default=0)
@@ -373,6 +436,9 @@ def main(argv=None):
         pkt = build_packet(a)
         print("%s  %s  (%d bytes)" % (pkt.hex(" ").upper(), usb.check(pkt), len(pkt)))
         return 0
+
+    if a.cmd in ("cable", "identify"):
+        return two_boards(a)
 
     t = open_transport(a.port, a.baud)
     rec = None
@@ -472,6 +538,76 @@ def main(argv=None):
                 f.write("\n".join(general.decode_log(rec.events)) + "\n")
             rec.save(os.path.splitext(a.log)[0] + ".transcript.json", meta=dict(port=a.port))
         t.close()
+
+
+def open_bench(a):
+    """-> Bench for PORT (A) and --peer (B), PORT emu2 or PORT map"""
+    if a.port == "emu2":
+        b, _, _ = bench_mod.emulated(outdir=a.out, caldir="")
+        b.cable["name"] = a.cable_name or b.cable["name"]
+        return b
+    if a.port == "map":
+        found, warn = bench_mod.BoardMap(a.map).resolve(general.list_ports())
+        for w in warn:
+            print("warning: " + w, file=sys.stderr)
+        if set(found) != {"A", "B"}:
+            raise SystemExit("%s does not give both roles; afebench_cli.py boards" % a.map)
+        roles = bench_mod.BoardMap(a.map).roles
+        ports = {r: (found[r], roles[r].get("serial") or r) for r in ("A", "B")}
+    else:
+        if not a.peer:
+            raise SystemExit("two-board commands need --peer PORT (board B), or PORT emu2 / map")
+        ports = {"A": (a.port, a.serial or "A"), "B": (a.peer, a.peer_serial or "B")}
+    op = ConsoleOperator()
+    ss = {}
+    for r, (port, serial) in ports.items():
+        ss[r] = Session(Link(open_transport(port, a.baud)), op, serial=serial, outdir=a.out)
+    return bench_mod.Bench(ss["A"], ss["B"], cable=dict(name=a.cable_name))
+
+
+def two_boards(a):
+    b = open_bench(a)
+    try:
+        if a.cmd == "identify":
+            ok = b.identify(a.role)
+            print("board %s (%s): %s" % (a.role, b[a.role].serial, "confirmed" if ok else "NOT confirmed"))
+            return 0 if ok else 1
+        if a.test.lower() == "all":
+            params = dict(cable.QUICK) if a.quick else {}
+            runs = cable.run_all(b, tests=[t.upper() for t in a.tests], params=params,
+                                 progress=lambda tid, d: print("-- %s %s" % (tid, d), file=sys.stderr))
+            path, text = cable.report(b, runs, a.out)
+            print(text)
+            print("-> %s" % path, file=sys.stderr)
+            return 1 if any(r.verdict == "fail" for _, _, r in runs) else 0
+        tid = a.test.upper()
+        if tid not in cable.TESTS:
+            raise SystemExit("unknown cable test %s (Y1..Y8, all)" % a.test)
+        kw = dict(cable.QUICK.get(tid, {})) if a.quick else {}
+        kw.update(parse_kv(a.params))
+        res = cable.TESTS[tid][0](b, tx=a.tx, **kw)
+        path = res_session(b, tid, a.tx).finish(res)
+        print(json.dumps(res.to_dict(), indent=1) if a.json else res.summary())
+        print("-> %s" % path, file=sys.stderr)
+        return 1 if res.verdict == "fail" else 0
+    except LinkError as e:
+        print("link error: %s" % e, file=sys.stderr)
+        return 2
+    except Cancelled as e:
+        print("cancelled: %s (both TX set idle)" % e, file=sys.stderr)
+        return 3
+    finally:
+        try:
+            b.all_idle()
+        except Exception:                   # noqa: BLE001 - best effort on the abort path
+            pass
+        for s in b.s.values():
+            s.link.t.close()
+
+
+def res_session(b, tid, tx):
+    """the session a cable result belongs to: the receiving board (Y7: the host = tx)"""
+    return b[tx] if tid == "Y7" else b[b.other(tx)]
 
 
 def cmd_watch(sess, drv, a):

@@ -9,18 +9,19 @@ model, the emulated line where it has one.  CONFIRM_HOOKS turn operator actions
 
 def default_truth(board):
     tx = board.blocks["TX"].model
-    line = board.line
     return {
-        "line.hs_amplitude": lambda: line.hs_amplitude_mv(board),
-        "tx.amplitude": lambda: line.hs_amplitude_mv(board),
+        "line.hs_amplitude": lambda: board.line.hs_amplitude_mv(board),
+        "line.amplitude": lambda: board.line.amplitude_mv(board),          # at this board, any speed
+        "tx.amplitude": lambda: board.line.hs_amplitude_mv(board),
         "tx.v_ctl": lambda: tx.dac_code * 0.5,
         "tx.bias.v_rs": 284.0,
-        "usb.hs.vhsoh": lambda: line.hs_amplitude_mv(board),
+        "usb.hs.vhsoh": lambda: board.line.hs_amplitude_mv(board),
         "usb.hs.vhsol": 0.0,
         "tx.hs.drv_dis": 0.0,
         "usb.hs.thsr": 560.0,
         "usb.hs.thsf": 560.0,
         "tx.chirp.dm": 800.0,
+        "usb.hs.vchirpk": -800.0,
         "usb.fs.tfr": 11.5,
         "usb.fs.tff": 11.7,
         "usb.fs.tfrfm": 98.0,
@@ -43,6 +44,12 @@ def default_truth(board):
     }
 
 
+def _dm_pullup(on):
+    def f(board):
+        board.line.dm_pullup = on
+    return f
+
+
 def _host_load(on):
     def f(board):
         board.p.host_load = on
@@ -52,4 +59,6 @@ def _host_load(on):
 CONFIRM_HOOKS = [
     ("Fit R134 / R135", _host_load(True)),
     ("Remove R134 / R135", _host_load(False)),
+    ("Fit the 1.5 k D- pull-up", _dm_pullup(True)),
+    ("Remove the 1.5 k D- pull-up", _dm_pullup(False)),
 ]

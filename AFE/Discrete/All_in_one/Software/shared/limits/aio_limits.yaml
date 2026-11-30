@@ -42,6 +42,10 @@ limits:
   usb.rpu.rx:     {desc: "pull-up resistor, device receiving", unit: kohm, kind: limit, min: 1.425, max: 3.09, src: "USB3320 T4-5 RPU (27 % ECN)"}
   usb.rpd:        {desc: "pull-down resistor", unit: kohm, kind: limit, min: 14.25, max: 20.0, src: "USB3320 T4-5 RPD (27 % ECN)"}
 
+  usb.hs.rate_ppm: {desc: "HS data rate against 480 Mb/s", unit: ppm, kind: limit, min: -500, max: 500, src: "USB 2.0 7.1.11"}
+  usb.fs.rate_ppm: {desc: "FS data rate against 12 Mb/s", unit: ppm, kind: limit, min: -2500, max: 2500, src: "USB 2.0 7.1.11"}
+  usb.ls.rate_ppm: {desc: "LS data rate against 1.5 Mb/s", unit: ppm, kind: limit, min: -15000, max: 15000, src: "USB 2.0 7.1.11"}
+
   # ------------------------------------------------------------------ link (CH340, protocol)
   link.read.errors:   {desc: "errors in the 1000-read link check", unit: count, kind: limit, max: 0, src: "SOFTWARE_PLAN.md C7"}
   link.dump.errors:   {desc: "words differing between two dumps of the same capture", unit: count, kind: limit, max: 0, src: "SOFTWARE_PLAN.md 4.2.5"}
@@ -93,3 +97,11 @@ limits:
   cdr.packets.missing: {desc: "TXPKT - RXOK in the packet lock test", unit: count, kind: limit, max: 0, src: "cdr_board.md 10.5"}
   cdr.packets.sync_lost: {desc: "largest number of SYNC bits lost", unit: bit, kind: limit, max: 8, typ: 7, src: "cdr_board.md 10.5 (simulated <= 7)"}
   cdr.ber.errors:      {desc: "PRBS7 errors in >= 60 s (BER < 5e-11 at 95 %)", unit: count, kind: limit, max: 0, src: "cdr_board.md 10.6"}
+
+  # ------------------------------------------------------------------ two boards on a cable (Y1-Y9)
+  cable.bit_errors:   {desc: "bit errors of the decoded packets at the far board", unit: bit, kind: limit, max: 0, src: "software plan 3.8 Y1"}
+  cable.loss_db:      {desc: "HS amplitude loss of the cable, from the far-end squelch trip", unit: dB, kind: info, src: "software plan 3.8 Y3"}
+  cable.term_mismatch: {desc: "termination combinations whose SQ / DC counts differ from the expected trips", unit: count, kind: limit, max: 0, src: "software plan 3.8 Y4"}
+  cable.line_state_errors: {desc: "FS / LS line states read by the host board that differ from the expected", unit: count, kind: limit, max: 0, src: "software plan 3.8 Y5"}
+  cable.attach_ms:    {desc: "pull-up write on the device board to J seen by the host board (PC side, incl. UART)", unit: ms, kind: info, src: "software plan 3.8 Y5"}
+  cable.chirp_k_us:   {desc: "device chirp K seen by the host board (lower bound: the capture buffer)", unit: us, kind: info, src: "software plan 3.8 Y7"}

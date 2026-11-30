@@ -4,4 +4,4 @@ AioBoard (board.py): the four block controllers' UART register files
 (regfile.py, faithful to the RTL as checked by check_regmap.py), the SW1:SW0
 block select, a shared line, behaviour models (models.py), fault injection.
 """
-from .board import AioBoard, BoardParams, Faults, Line, SETTLE_S  # noqa: F401
+from .board import AioBoard, BoardParams, Cable, Faults, Line, SETTLE_S, connect  # noqa: F401

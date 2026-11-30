@@ -1,6 +1,6 @@
 # AFE Test Bench: PC software for the all-in-one discrete AFE board, development plan
 
-Status: **rev 0.5 (2026-11-30)**. S0 (register maps, limits), S1 (Python transport, protocol, drivers, emulator, CLI), S2 (functions, cross-block tests, procedures, results) and FW-6 are done; everything else is open. Progress is tracked in the phase table (section 11). The decisions of section 13 are confirmed.
+Status: **rev 0.6 (2026-11-30)**. S0 (register maps, limits), S1 (Python transport, protocol, drivers, emulator, CLI), S2 (functions, cross-block tests, procedures, results), S2b (two boards, cable tests) and FW-6 are done; everything else is open. Progress is tracked in the phase table (section 11). The decisions of section 13 are confirmed.
 
 The software tests the discrete USB 2.0 AFE board (`../README.md`), which has four blocks: TX, RX, PLL and CDR. Each board sits on a ZedBoard, and the PC reaches each ZedBoard through its own COM port (a CH340 USB-UART adapter on PMOD JA).
 
@@ -389,7 +389,8 @@ Software/
   proto/                      Python prototype (S1–S3)
     afebench/                 regmap.py limits.py [S0]; transport.py protocol.py blocks.py emulator/ [S1, done];
                               usb.py rxdecode.py session.py results.py sweeps.py cross.py general.py
-                              procedure.py emulator/capture.py emulator/truth.py [S2, done]; scope/ eye/ report/ [S3, S6, S8]
+                              procedure.py emulator/capture.py emulator/truth.py [S2, done];
+                              bench.py cable.py [S2b, done]; scope/ eye/ report/ [S3, S6, S8]
     afebench_cli.py           command-line front end (covers rx/pll/cdr_host.py + TX) [S1, S2]
     tests/                    unittest (stdlib; pytest also runs them): protocol, emulator, functions, procedures, decoder parity
   shared/
@@ -577,7 +578,7 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | S0 | Register-map YAML of all four blocks + `check_regmap.py` + code generator; limits from the board docs (§10) and the USB3320 datasheet tables. The procedure step lists moved to S2, where they are written together with the procedure code. | `run_checks.sh`: REGMAP CHECK PASSED on all four controllers, generated files current, C++ header compiles (g++ `-Wall -Wextra -Werror -pedantic`), 24 unit tests | 1 pw | **done** (2026-11-30) |
 | S1 | Python: transport, protocol (4.2), block drivers, emulator, unit tests | All protocol rules tested with fault injection; CLI `status / set / raw` for every block | 2 pw | **done** (2026-11-30): 56 prototype tests; the emulator passes the RTL-checked `check_regmap` operation list of all four blocks; `run_checks.sh` CHECKS PASSED |
 | S2 | Python: sweeps and statistics (T8, X4–X10, P5–P9, D5–D9), guided-switch cross-block tests (X-1…X-4), CSV / JSON results | Every function of section 3 can be run from the CLI against the emulator; **ready for the PCB arrival** | 2 pw | **done** (2026-11-30): see 11.1; 110 prototype tests; the full board procedure (X-5, 40 steps) passes on the emulator and fails the right steps on emulated bad boards |
-| S2b | Python: two-board session (roles, identify, location paths, TX interlock), cable model in the emulator, Y1–Y9 | Y1–Y9 run against two emulated boards; interlock prevents two talkers | 1.5 pw | open |
+| S2b | Python: two-board session (roles, identify, location paths, TX interlock), cable model in the emulator, Y1–Y9 | Y1–Y9 run against two emulated boards; interlock prevents two talkers | 1.5 pw | **done** (2026-11-30): see 11.2; 127 prototype tests; Y1–Y8 pass in both directions on two emulated boards, the emulator records no second talker, and the same starts without the interlock are flagged |
 | S3 | **Bring-up on the real boards** with the Python tool: CH340 link check (C7, verified dump), board A and B each through the board docs §10, then the Y tests over the cable; record golden transcripts and captures; correct the emulator with measured behaviour | Board docs §10 executed on both boards; dump error rate known; feedback on hardware issues; golden data committed | 2–3 pw (depends on the boards) | open |
 | S4 | C++ core (`afecore`): port, GoogleTest, parity with the golden data | Parity tests green; emulator in C++ | 3 pw | open |
 | S5 | C++ UI: main window, block windows, console, plots, capture viewer, Win 3.11 skin + modern skin, font licensing | All of section 3.1–3.7 usable in the GUI; skin review against a reference screenshot set | 4 pw | open |
@@ -598,7 +599,7 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
   Results go to JSON and CSV (in the host scripts' column formats) and the calibration DB per board.
 - **Left for later phases:**
   - C2 (auto-reconnect), C6 (LED dashboard; the LED per block is fixed in S3), X6 and Q5 (viewers): GUI, S5;
-  - C11 and Y1–Y9: S2b;
+  - C11 and Y1–Y9: S2b (done, 11.2);
   - HTML report: S6;
   - FS decoding in X5 (the extension): with real FS captures in S3.
 - **Decoder:** `rxdecode.py` gives the same packet tables as `Receiver/host/rx_decode.py` on the same captures (parity test).
@@ -606,6 +607,30 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 - **Findings for S3** (risks SR16, SR17):
   - The squelch trip (100–150 mV) cannot be reached with TX_AMP alone: its codes 960–1410 give 640–940 mV with one termination and 320–470 mV with both. X-2 uses DAC override codes of about 150–225.
   - The TAP_S optimisation has a second criterion besides the decode errors: the fraction of RX_OUT edges between slave and master sample, which measures the path skew directly (ideal 0.5). This needs edges that slide over the 0.52 ns grid.
+
+### 11.2 S2b result
+
+- **Two boards:**
+  - `bench.Bench` holds one session per role (A / B); every result carries "serial (role)" and the direction.
+  - The **TX interlock** runs inside `TxDriver.start`: before a TX drives the line, the other board's TX is idled (GO = 0, RPT = 0, DRV_DIS = 1), with a guided switch to its TX block when needed. Whether the other TX may be driving comes from its driver shadow; an unknown state counts as driving.
+  - `all_idle()` is the abort path of every cable test and of the CLI.
+- **C11:**
+  - `boards.json` maps each role to the adapter's USB location path. A swapped COM number, a moved adapter or a missing adapter gives a warning (`afebench_cli.py boards`).
+  - `identify` lets the TX LED blink with DRV_DIS = 1, so the line stays idle. LD1 is assumed; S3 fixes the LED.
+- **Cable model (emulator):**
+  - The line shared by the two boards has a cable loss, added jitter, each board's clock offset (`clk_ppm`) and the 1.5 k D− pull-up of the LS fixture.
+  - A TX start while the other board drives is recorded in `line.collisions`.
+  - The far board's RX, CDR and captures see the far-end level and the rate difference of the two clocks.
+- **Y1–Y9:** `cable.py`, CLI `cable Y1..Y8 [--tx A|B]` and `cable all` (Y9: every test in both directions, one JSON report; HTML in S6).
+  - Port forms: `PORT --peer PORT`, `map` (the roles of `boards.json`), `emu2` (two emulated boards).
+  - Y3 runs X-2 on the receiving board first if it has no squelch calibration; with it, the far-end trip gives the cable loss (1 dB cable: 1.06 dB found).
+  - Y4 judges every combination against the trips expected from the nominal level. A combination within ±10 % of a trip is not judged.
+  - Y5 polls the host board's line state after the device board's pull-up write; the attach time is PC-side, with the UART included.
+  - Y8 reads both boards' PLL only at the start and the end, because each reading needs a guided switch.
+- **FS / LS decoding** (X5 extension, needed for Y6): `rxdecode.analyse_fsls` recovers the bits from the run lengths between RX_OUT edges (160 samples per FS bit) and estimates the bit rate. Saved captures record their speed; `decode` picks the decoder from it.
+- **Findings for S3** (risks SR18, SR19):
+  - The FS decoder assumes RX_OUT reads the EOP's SE0 as K: a differential comparator at 0 V.
+  - Y7 sees at most the 68 µs buffer of the 1 ms chirp. Its duration is a lower bound, and the level is a scope reading.
 
 Total for v1.0: about **22–25 pw** (two-board support +2.5 pw, oscilloscope module +3 pw, longer bring-up).
 
@@ -634,6 +659,8 @@ Critical path: the PCB arrival → S3. S0–S2b should be finished before the bo
 | SR15 | The scope's bandwidth is too low for a meaningful HS eye | Bandwidth requirements in 3.10; the report states the scope's bandwidth and marks results below 2.5 GHz as indicative |
 | SR16 | The squelch calibration (X-2) needs 100–150 mV. TX_AMP reaches only 320–470 mV even with both terminations, so X-2 uses TX DAC override codes of about 150–225 (V_CTL 75–110 mV). The HS current source may not be linear that low. | S3: measure the amplitude at those codes with the scope ([M] reading in X-2, which replaces the nominal value); otherwise use an attenuator or an external source of known amplitude |
 | SR17 | The TX and the capture may share one FPGA clock. The RX_OUT edges would then be phase-locked to the 0.52 ns sample grid, the interleave skew estimate would be meaningless, and the X12 eye would show only the grid. | S3 checks the edge spread in a capture. Without it, the tap sweep uses the decode error count alone (already the first criterion), and the digital eye is marked indicative |
+| SR18 | RX_OUT at FS / LS: the RX comparator is built for HS levels. With the 3.3 V FS swing it may saturate or slow down, and with SE0 (both lines low, 0 V differential) its output is undefined, not K as the FS decoder assumes. | S3: capture FS packets from the other board (Y6) and look at the raw stream. If SE0 toggles or reads J, the decoder ends the packet at the last valid bit plus a stuffing check, with FS EOP detection from TX STATUS RXDP / RXDM only as a static check |
+| SR19 | Two ZedBoards have independent 100 MHz oscillators: up to ±50 ppm each, so ±100 ppm between them, inside the CDR's pull range. A board whose CLK_RX calibration (D5) drifted by more than its lock range would fail Y2 although it passes D7 on its own pattern. | Y2 reports CLK_RX against 480 MHz and judges it against ±500 ppm. The Y8 soak logs it per interval, and D5 should be rerun on both boards before the cable tests |
 
 ---
 

@@ -116,9 +116,9 @@ def tx_amp_steps(s, amps=tuple(range(16)), dwell=0.5, start=True, measure=True, 
         if not measure:
             m = None
         elif what == "v_ctl":
-            m = s.op.measure("tx.v_ctl", "V_CTL at TX_AMP = %d (DMM)" % a, "mV")
+            m = s.measure("tx.v_ctl", "V_CTL at TX_AMP = %d (DMM)" % a, "mV")
         else:
-            m = s.op.measure("tx.amplitude", "HS amplitude at TX_AMP = %d (scope at J2)" % a, "mV")
+            m = s.measure("tx.amplitude", "HS amplitude at TX_AMP = %d (scope at J2)" % a, "mV")
         code = tx.amp_code(a)
         r.add(a, code, code * 0.5, m)
     tx.set_amp(old)
@@ -167,7 +167,7 @@ def _threshold_sweep(s, kind, start, stop, step, dwell, amplitude_mV, apply, tar
     old = rx.get(reg)
     rx.set(CTRL={"RX_EN": 1})
     if amplitude_mV is None:
-        amplitude_mV = s.op.measure("line.hs_amplitude", "HS amplitude of the source at the RX input "
+        amplitude_mV = s.measure("line.hs_amplitude", "HS amplitude of the source at the RX input "
                                     "(scope, differential peak)", "mV")
     r.settings["amplitude_mV"] = amplitude_mV
     last_hit, first_zero = None, None
@@ -240,11 +240,12 @@ def expected_packets(s, expect):
 
 
 def rx_capture_decode(s, trig="SQUELCH_FALL", pre=64, expect="test_packet", verify=True, timeout=10.0,
-                      save_capture=True):
-    """X4 capture + X5 decode + X7 compare + X12 digital eye + interleave skew"""
+                      save_capture=True, speed="HS"):
+    """X4 capture + X5 decode + X7 compare + X12 digital eye + interleave skew.
+    speed FS / LS: the FS / LS decoder (X5 extension), no eye / interleave"""
     rx = s.block("RX")
     r = s.new_result("X4", "RX capture and decode", block="RX",
-                     settings=dict(trig=trig, pre=pre, expect=expect),
+                     settings=dict(trig=trig, pre=pre, expect=expect, speed=speed),
                      columns=["t_ns", "pid", "status", "n_bytes", "t_on_ns", "t_off_ns", "match", "bit_errors"])
     try:
         words, meta = rx.capture(trig, pre, timeout, verify=verify)
@@ -258,10 +259,14 @@ def rx_capture_decode(s, trig="SQUELCH_FALL", pre=64, expect="test_packet", veri
     if save_capture and s.outdir:
         os.makedirs(s.outdir, exist_ok=True)
         path = os.path.join(s.outdir, "capture_%s_%d.txt" % (s.serial, len(s.results)))
-        rxdecode.save(path, words, dict(tap_m=meta["tap_m"], tap_s=meta["tap_s"], pre=pre, trig=trig))
+        rxdecode.save(path, words, dict(tap_m=meta["tap_m"], tap_s=meta["tap_s"], pre=pre, trig=trig, speed=speed))
         r.files.append(os.path.basename(path))
         r.derive("capture_file", path)
-    res = rxdecode.analyse(words, meta)
+    return _decode_into(s, r, words, meta, expect, speed)
+
+
+def _decode_into(s, r, words, meta, expect, speed="HS"):
+    res = rxdecode.analyse(words, meta) if speed == "HS" else rxdecode.analyse_fsls(words, meta, speed)
     exp = expected_packets(s, expect)
     cmp = rxdecode.compare(res, exp) if exp else None
     for i, p in enumerate(res):
@@ -280,8 +285,13 @@ def rx_capture_decode(s, trig="SQUELCH_FALL", pre=64, expect="test_packet", veri
     if cmp:
         r.derive("matched", cmp["found"])
         r.derive("bit_errors", cmp["bit_errors"])
-    r.derive("eye", rxdecode.digital_eye(words, meta))
-    r.derive("interleave", rxdecode.interleave(words, meta))
+    if speed == "HS":
+        r.derive("eye", rxdecode.digital_eye(words, meta))
+        r.derive("interleave", rxdecode.interleave(words, meta))
+    else:
+        rates = [p["rate_mbps"] for p in res if p.get("rate_mbps")]
+        if rates:
+            r.derive("rate_mbps", stats(rates))
     if not res:
         r.note("no packets in the capture")
     r.judge("rx.capture.crc_errors", crc_err if res else None)

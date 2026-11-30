@@ -5,8 +5,11 @@ way rx_capture.v stores them, from what the TX of the line sends at trigger time
 
   * packets (usb.tx_packet + SYNC + EOP, NRZI) repeat with the TX cycle time;
     line patterns (Test_J / K, chirp) are a constant level for the packet time
-  * edges get Gaussian jitter (BoardParams.rx_jitter_ps) and the TX / RX rate
-    offset (BoardParams.rx_ppm)
+  * edges get Gaussian jitter (BoardParams.rx_jitter_ps, plus the cable's) and the
+    TX / RX rate offset: BoardParams.rx_ppm on one board, the difference of the two
+    boards' clk_ppm over a cable; the amplitude is the one at this board (cable loss)
+  * FS / LS: the EOP's two SE0 bits read as K on RX_OUT (differential comparator at
+    0 V: an assumption, S3 checks it), then J
   * master and slave sample RX_OUT at 960 MS/s each, delayed by TAP x 78.125 ps;
     the decoder interleaves s0 m0 s1 m1, which is uniform only when the slave is
     0.52 ns (about 7 taps) behind the master - so a TAP_S sweep finds an optimum
@@ -30,6 +33,10 @@ T_ON, T_OFF, T_DISC = 11.0, 20.0, 4.0
 def _packet_edges(bits, t0, ui, jitter, rng):
     """line levels -> [(t, level)] transitions starting from idle J (level 1)"""
     out, level = [], 1
+    if bits and all(b == bits[0] for b in bits):     # line pattern (Test_J / K, chirp): one level
+        if bits[0] != 1:
+            out = [(t0, bits[0]), (t0 + len(bits) * ui, 1)]
+        return out
     for i, b in enumerate(bits):
         if b != level:
             out.append((t0 + i * ui + rng.gauss(0.0, jitter), b))
@@ -39,36 +46,39 @@ def _packet_edges(bits, t0, ui, jitter, rng):
     return out
 
 
-def build(board, rx_regs, trig_src, n_words, seed=0):
-    """-> list of n_words capture words (index 0 = first word of the dump)"""
+def build(board, rx_regs, trig_src, n_words, seed=0, talker=None):
+    """-> list of n_words capture words (index 0 = first word of the dump); talker =
+    the board whose TX the line carries (default: the one driving now)"""
     p = board.p
     rng = random.Random(seed)
-    tx = None
-    for b in board.line.boards:
-        m = b.blocks["TX"].model
-        if m.drives_line(m.t):
-            tx = m
-            break
+    if talker is None:
+        talker = board.line.recent_talker(board.now())
+    tx = talker.blocks["TX"].model if talker is not None else None
     pre = rx_regs.get("PRE")
     tap_m, tap_s = rx_regs.get("TAP_M"), rx_regs.get("TAP_S")
     total_ns = n_words * T_WORD
-    amp = board.line.hs_amplitude_mv(board)
+    amp = board.line.amplitude_mv(board, talker)
+    cable = board.line.cable if tx is not None and tx.board is not board else None
+    ppm = p.rx_ppm if tx is None or tx.board is board else tx.board.p.clk_ppm - p.clk_ppm
+    jitter = (p.rx_jitter_ps ** 2 + (cable.jitter_ps ** 2 if cable else 0.0)) ** 0.5 * 1e-3
     sq_trip = p.sq_ratio * rx_regs.get("DAC_SQ")
     dc_trip = p.dc_ratio * rx_regs.get("DAC_DC")
     edges, sq_low, dc_high = [], [], []             # sorted edge list, (t_fall, t_rise) windows
     if tx is not None and amp > 0:
         speed = tx.speed()
-        ui = 1e3 / {0: 480.0, 1: 12.0, 2: 1.5, 3: 12.0}[speed] * (1 - p.rx_ppm * 1e-6)
+        ui = 1e3 / {0: 480.0, 1: 12.0, 2: 1.5, 3: 12.0}[speed] * (1 - ppm * 1e-6)
         pat = tx.regs.f("PATTERN", "PATTERN")
         pkt = usb.tx_packet(pat, tx.regs.get("LEN"), bytes(tx.buf))
         sync = not tx.regs.f("CTRL", "SYNC_DIS")
         if pkt is not None:
             bits = usb.line_bits(pkt, hs=(speed == 0), sync=sync)
+            if speed != 0:
+                bits = bits + [0, 0]                 # SE0 EOP, seen as K
         else:
             lvl = 1 if pat == 2 else 0
             bits = [lvl] * max(8, int(round(tx.packet_time() * 1e9 / ui)))
         dur = len(bits) * ui
-        cycle = tx.cycle_time() * 1e9 * (1 - p.rx_ppm * 1e-6) if tx.regs.f("CTRL", "RPT") else 1e12
+        cycle = tx.cycle_time() * 1e9 * (1 - ppm * 1e-6) if tx.regs.f("CTRL", "RPT") else 1e12
         # where the trigger event of the first packet in the window lands
         t_trig = pre * T_WORD
         if trig_src == 0:
@@ -84,7 +94,7 @@ def build(board, rx_regs, trig_src, n_words, seed=0):
             if t0 > total_ns:
                 break
             if t0 + dur + T_OFF > 0:
-                es = _packet_edges(bits, t0, ui, p.rx_jitter_ps * 1e-3, rng)
+                es = _packet_edges(bits, t0, ui, jitter, rng)
                 edges += es
                 t_first = es[0][0] if es else t0
                 t_end = t0 + dur

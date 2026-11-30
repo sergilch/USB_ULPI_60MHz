@@ -77,7 +77,7 @@ def squelch_matrix(s, codes=(150, 187, 225), vsq=(800, 2600, 25), dwell=0.05, di
         tx = s.block("TX")
         tx.dac_override(code)
         tx.set(TERM={"HS_TERM_EN": 1})
-        amp = s.op.measure("line.hs_amplitude", "HS amplitude at the RX input, TX DAC code %d" % code, "mV")
+        amp = s.measure("line.hs_amplitude", "HS amplitude at the RX input, TX DAC code %d" % code, "mV")
         if amp is None:
             amp = nominal_hs_mV(code)
             r.note("code %d: nominal amplitude %.0f mV used (no measurement)" % (code, amp))
@@ -101,7 +101,7 @@ def squelch_matrix(s, codes=(150, 187, 225), vsq=(800, 2600, 25), dwell=0.05, di
         tx = s.block("TX")
         tx.dac_override(None)
         tx.set(TERM={"HS_TERM_EN": 1})
-        amp = s.op.measure("line.hs_amplitude", "HS amplitude at the RX input, one termination", "mV")
+        amp = s.measure("line.hs_amplitude", "HS amplitude at the RX input, one termination", "mV")
         if amp is None:
             amp = nominal_hs_mV(tx.amp_code(tx.get("TRIM_TX")))
         sw = sweeps.disc_sweep(s, *vdisc, dwell=dwell, amplitude_mV=amp)

@@ -9,7 +9,14 @@ AioBoard.rx_byte(b, t) takes one byte from the PC (fully received at time t)
 and returns the board's answer bytes as (t_arrival, byte).  The block select
 follows aio_uart_sel: a switch change takes effect only after the switches and
 both UART lines have been quiet for 2^16 clk60 cycles (1.09 ms).  The line
-(D+ / D-) is a Line object, shared by the boards on one cable (S2b).
+(D+ / D-) is a Line object, shared by the boards on one cable (S2b):
+
+    a, b = AioBoard(name="A"), AioBoard(name="B", params=BoardParams(clk_ppm=40))
+    line = connect(a, b, Cable(length_m=1.0, loss_db=1.0))
+    clock = VirtualClock(); ta = EmulatorTransport(a, clock=clock); tb = EmulatorTransport(b, clock=clock)
+
+The line records every start of a TX while another board drives it
+(line.collisions): the TX interlock of the two-board session must keep it empty.
 
 Fault injection (SOFTWARE_PLAN.md 4.5), all one-shot unless noted:
     board.faults.drop_replies = n        the next n reply bytes are lost
@@ -51,6 +58,8 @@ class BoardParams:
     rx_ppm: float = 30.0           # TX bit rate against the capture clock: lets the edges slide over
                                    # the 0.52 ns sample grid (on one FPGA it may be 0; S3 finds out)
     rx_skew_ps: float = 60.0       # slave path minus master path delay at equal taps (best TAP_S - TAP_M = 6)
+    clk_ppm: float = 0.0           # this board's clock (ZedBoard oscillator) against nominal: TX bit rate,
+                                   # capture clock, FPGA pattern of the CDR
     host_load: bool = False        # R134 / R135 (45 ohm to GND) fitted
     vbus: bool = False             # nobody supplies VBUS on the bench
 
@@ -64,11 +73,31 @@ class Faults:
     random_writes: int = 0
 
 
+@dataclass
+class Cable:
+    """USB-C to USB-C cable between two boards (entered by the user for the report)"""
+    name: str = "USB-C 1 m"
+    length_m: float = 1.0
+    loss_db: float = 1.0           # HS amplitude loss end to end
+    jitter_ps: float = 20.0        # added RMS jitter (ISI) at the far end
+    delay_ns: float = 5.0
+
+    @property
+    def gain(self):
+        return 10 ** (-self.loss_db / 20.0)
+
+
+FS_SWING_MV = 3300.0               # FS / LS driver: full swing, far above every trip
+
+
 class Line:
     """D+ / D- shared by the boards attached to one cable (one board: no cable)"""
 
-    def __init__(self):
+    def __init__(self, cable=None):
         self.boards = []
+        self.cable = cable
+        self.dm_pullup = False      # 1.5 k D- pull-up on the test fixture (LS device)
+        self.collisions = []        # (t, starting board, boards already driving)
 
     def attach(self, board):
         self.boards.append(board)
@@ -82,8 +111,16 @@ class Line:
             out.append((b, tx))
         return out
 
+    def drivers(self, t=None):
+        """boards whose TX drives the line (any speed)"""
+        return [b for b, tx in (self._txs(t) if t is not None else
+                                [(b, b.blocks["TX"].model) for b in self.boards]) if tx.drives_line(tx.t)]
+
     def talkers(self, t):
         return [b for b, tx in self._txs(t) if tx.drives_line(t) and tx.speed() == 0]
+
+    def active(self, t):
+        return bool(self.drivers(t))
 
     def hs_active(self, t):
         return bool(self.talkers(t))
@@ -91,26 +128,69 @@ class Line:
     def hs_bursts(self, t):
         return sum(tx.hs_bursts for _, tx in self._txs(t))
 
-    def hs_amplitude_mv(self, at_board=None):
-        """single-ended HS level: driver current into the parallel terminations"""
-        loads = []
+    def bursts(self, t):
+        """packets / line patterns of any speed put on the line (squelch, disconnect, edge)"""
+        return sum(tx.bursts for _, tx in self._txs(t))
+
+    def note_start(self, board, t):
+        others = [b.name for b in self.drivers(t) if b is not board]
+        if others:
+            self.collisions.append((t, board.name, others))
+
+    def recent_talker(self, t, window=0.005):
+        """the board driving the line, or the one whose single-shot TX ended within
+        `window` (the RX sees a packet when it has finished: chirp, single packet)"""
+        drv = self.drivers(t)
+        if drv:
+            return drv[0]
         for b in self.boards:
-            if b.blocks["TX"].regs.f("TERM", "HS_TERM_EN"):
-                loads.append(45.0)
-            if b.p.host_load:
-                loads.append(45.0)
-        cur = max((b.blocks["TX"].model.hs_current_ma() for b in self.boards
-                   if b.blocks["TX"].model.drives_line(b.blocks["TX"].model.t)), default=0.0)
-        if cur == 0:
+            tx = b.blocks["TX"].model
+            if tx.t_stop >= t - window and not tx.regs.f("CTRL", "DRV_DIS"):
+                return b
+        return None
+
+    def amplitude_mv(self, at_board=None, talker=None):
+        """level seen at at_board: FS / LS swing, or the HS driver current into the parallel
+        terminations; through the cable when the talker is the other board"""
+        if talker is None:
+            drv = self.drivers()
+            if not drv:
+                return 0.0
+            talker = drv[0]
+        tx = talker.blocks["TX"].model
+        if tx.speed() != 0:
+            v = FS_SWING_MV
+        else:
+            loads = []
+            for b in self.boards:
+                if b.blocks["TX"].regs.f("TERM", "HS_TERM_EN"):
+                    loads.append(45.0)
+                if b.p.host_load:
+                    loads.append(45.0)
+            cur = tx.hs_current_ma()
+            v = 1000.0 if not loads else cur / sum(1.0 / x for x in loads)   # unterminated: near the rail
+        if at_board is not None and talker is not at_board and self.cable is not None:
+            v *= self.cable.gain
+        return v
+
+    def hs_amplitude_mv(self, at_board=None):
+        """HS level only (0 while nobody drives at HS)"""
+        drv = self.drivers()
+        if not drv or drv[0].blocks["TX"].model.speed() != 0:
             return 0.0
-        if not loads:
-            return 1000.0                  # unterminated current source: near the rail
-        r = 1.0 / sum(1.0 / x for x in loads)
-        return cur * r
+        return self.amplitude_mv(at_board)
 
     def fs_levels(self):
         dp = any(b.blocks["TX"].regs.f("TERM", "DP_PULLUP_EN") for b in self.boards)
-        return int(dp), 0                   # no D- pull-up on the board
+        return int(dp), int(self.dm_pullup)          # D- pull-up only on the LS fixture
+
+
+def connect(a, b, cable=None):
+    """put boards a and b on one line through a cable (replaces their own lines)"""
+    line = Line(cable or Cable())
+    for x in (a, b):
+        line.attach(x)
+    return line
 
 
 class _Block:
