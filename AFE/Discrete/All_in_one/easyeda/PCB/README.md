@@ -196,10 +196,11 @@ Result (`labels_report.txt`): 613 of 614 placed (596 at 1.0 mm, 17 at 0.8 mm), *
 | Script | Output (`build/`, not in git) |
 |---|---|
 | `export_fab.py` | `fab/usb_aio_board_gerber.zip` (EasyEDA's own Gerber / drill export, Document layer and order note removed), `usb_aio_board_bom.csv` (JLC: Comment, Designator, Footprint, LCSC Part #), `usb_aio_board_cpl.csv` (pick and place, EasyEDA centroids), `fab_report.txt`. Runs `check_pcb.py`, pours the planes and runs EasyEDA's DRC first (stops on errors unless `--allow-drc`), then checks the files independently: layers, format, outline 159.0 × 130.0 mm, drill counts, filled planes. |
+| `export_assembly.py` | `fab/usb_aio_board_BOM.xlsx` (sheet *BOM*: Name, Designator, Footprint, Supplier Part (LCSC)) and `fab/usb_aio_board_coordinates.xlsx` (Designator, Footprint, Mid / Ref / Pad X Y, Layer T/B, Rotation, Comment): the assembly house's format (`BOM-example.xlsx`, `coordinate-example.xlsx`). Coordinates are EasyEDA's pick and place (Pad = pin 1, J1 pin C01), in the Gerber origin, checked against the board JSON. DNP parts of the schematic BOM are left out; `assembly_report.txt` lists them and the parts without an LCSC number. `--pnp build/fab/pnp_easyeda.json` reruns without EasyEDA. |
 | `gen_assembly.py` | `fab/usb_aio_board_assembly.pdf`, A3, 16 sheets: top / bottom overview (bottom mirrored, as seen from below), 2 × 2 enlarged tiles per side, parts list with the sheet of each part. Pin 1 marked on polarized parts. Needs `rsvg-convert`. |
 | `gen_3d.py` | `3d/usb_aio_board_3d.glb` (glTF 2.0), `usb_aio_board_3d.html` (self-contained WebGL viewer), `render_{iso,top,bottom,isob,front}.png`. Board textures from the real copper / mask / silkscreen; parts as simple bodies (heights from the 3D-model names). |
 
-EasyEDA's `Drill_PTH_Through.DRL` holds every plated hole, the vias included; `Drill_PTH_Through_Via.DRL` repeats the vias alone. The USB-C shield tabs are routed slots (G85). Six parts have no LCSC number in the BOM (J1, Q101–Q103, Q201, Q202): source them separately or mark them DNP for assembly.
+EasyEDA's `Drill_PTH_Through.DRL` holds every plated hole, the vias included; `Drill_PTH_Through_Via.DRL` repeats the vias alone. The USB-C shield tabs are routed slots (G85). Six parts have no LCSC number in the BOM (J1, Q101–Q103, Q201, Q202): source them separately or mark them DNP for assembly. The DNP parts of the schematic (R134, R135, R140, R141) are left out of the BOM and pick-and-place files of both scripts.
 
 Tell the fab: **6 layers**, top to bottom GTL, G1 (Inner1 GND), G2 (Inner2), G3 (Inner3), G4 (Inner4 GND), GBL; 1.6 mm; controlled impedance (see below).
 
@@ -226,7 +227,7 @@ Tell the fab: **6 layers**, top to bottom GTL, G1 (Inner1 GND), G2 (Inner2), G3 
 | `easyeda_cdp.py` | starts / drives an isolated headless EasyEDA Std (Xvfb + Chrome DevTools Protocol) |
 | `place_labels.py`, `labels_report.txt` | designator placement and its report |
 | `check_pcb.py` | independent checks (placement, routed-copper clearance, designators) plus the preview |
-| `export_fab.py`, `gen_assembly.py`, `gen_3d.py` | fab package, assembly drawings, 3D model (see *Manufacturing files*) |
+| `export_fab.py`, `export_assembly.py`, `gen_assembly.py`, `gen_3d.py` | fab package, assembly BOM / coordinates (.xlsx), assembly drawings, 3D model (see *Manufacturing files*) |
 | `usb_aio_board_pcb.json` | EasyEDA Std PCB source (open as above) |
 | `placement.csv` | ref, value, package, block, side, x, y (ZedBoard mm), rotation, group |
 | `preview.svg`, `preview.png` | placement and routing overview (top solid, bottom dashed, ZedBoard edge grey; tracks Top red, Inner2 green, Inner3 orange, Bottom blue) |

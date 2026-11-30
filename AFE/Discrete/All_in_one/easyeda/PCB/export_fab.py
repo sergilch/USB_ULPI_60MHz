@@ -154,9 +154,18 @@ def natural(ref):
     return (m.group(1), int(m.group(2) or 0)) if m else (ref, 0)
 
 
-def bom_csv(doc):
+def dnp_refs():
+    """designators marked DNP in the schematic BOM (not placed by the assembler)."""
+    import export_assembly
+    return {r for r, v in export_assembly.sch_bom(export_assembly.SCH_BOM).items()
+            if not v["fitted"]}
+
+
+def bom_csv(doc, dnp=()):
     groups = {}
     for ref, val, pkg, lcsc, side in libs(doc):
+        if ref in dnp:
+            continue
         groups.setdefault((val, pkg, lcsc), []).append(ref)
     rows = sorted(groups.items(), key=lambda kv: natural(sorted(kv[1], key=natural)[0]))
     buf = io.StringIO()
@@ -168,11 +177,11 @@ def bom_csv(doc):
     return buf.getvalue(), len(rows)
 
 
-def cpl_csv(pp):
+def cpl_csv(pp, dnp=()):
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
-    for p in sorted(pp, key=lambda p: natural(p["pre"])):
+    for p in sorted((p for p in pp if p["pre"] not in dnp), key=lambda p: natural(p["pre"])):
         w.writerow([p["pre"], p["centroidX"], p["centroidY"],
                     "Top" if p["TB"] == "T" else "Bottom", p["rotation"]])
     return buf.getvalue()
@@ -290,12 +299,14 @@ def main():
                 z.writestr(n, files[n])
     rep.append("%s: %s" % (os.path.basename(zpath), " ".join(sorted(n for n in files if n not in DROP))))
 
-    bom, nb = bom_csv(doc)
+    dnp = dnp_refs()
+    bom, nb = bom_csv(doc, dnp)
     open(os.path.join(a.out, NAME + "_bom.csv"), "w").write(bom)
     pp = pick_place(ws)
-    open(os.path.join(a.out, NAME + "_cpl.csv"), "w").write(cpl_csv(pp))
+    open(os.path.join(a.out, NAME + "_cpl.csv"), "w").write(cpl_csv(pp, dnp))
     nparts = len(libs(doc))
-    rep.append("BOM: %d lines, %d parts; pick and place: %d parts" % (nb, nparts, len(pp)))
+    rep.append("BOM: %d lines, %d parts; pick and place: %d parts; DNP left out of both: %s"
+               % (nb, nparts - len(dnp), len(pp) - len(dnp), ", ".join(sorted(dnp, key=natural))))
     if len(pp) != nparts:
         err.append("pick and place has %d parts, the board %d" % (len(pp), nparts))
     missing = sorted((r for r, v, p, l, s in libs(doc) if not l), key=natural)
