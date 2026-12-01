@@ -1,0 +1,132 @@
+AFE Test Bench - building on Windows with Visual Studio 2022
+=============================================================
+
+This builds the C++ part of the PC software in AFE\Discrete\All_in_one\Software\win:
+  afecore         static library (transport, protocol, drivers, emulator, functions)
+  afebench.exe    the GUI application (Win32 + Direct3D 11, Dear ImGui)
+  afeui_shots.exe headless screenshot program (skin review)
+  afecore_tests.exe, afeui_tests.exe   GoogleTest programs
+
+NOTE: afebench.exe and the MSVC build have not been compiled yet (they were
+written on Linux). Expect the first build to need small fixes. If it fails only
+because of warnings, see "Warnings" in section 6.
+
+
+1. Requirements
+---------------
+- Windows 10 or 11, x64.
+- Visual Studio 2022 (Community is enough) with the workload
+  "Desktop development with C++". It includes the MSVC compiler, the Windows SDK
+  (Direct3D 11, dxgi, comdlg32) and "C++ CMake tools for Windows" (CMake 3.20+).
+- Internet access for the first configure. CMake downloads these libraries at
+  pinned versions, each checked against a SHA256 hash:
+    Dear ImGui 1.91.9, ImPlot, FreeType 2.13.3, stb_image_write, GoogleTest 1.14.
+  You don't need vcpkg, Git or Python to build the C++ part.
+- The repository checked out, e.g. C:\work\USB_60. Keep the path short and free
+  of special characters: some downloaded sources have deep paths.
+
+
+2. Build from a "Developer PowerShell for VS 2022" (recommended)
+----------------------------------------------------------------
+Use this route: it puts all output under Software\build\, which git already ignores.
+
+  cd C:\work\USB_60\AFE\Discrete\All_in_one\Software
+
+  cmake -S win -B build\win -G "Visual Studio 17 2022" -A x64
+  cmake --build build\win --config Release --parallel
+
+The first configure takes a few minutes (downloads + FreeType). Results:
+
+  build\win\afeui\Release\afebench.exe          the application
+  build\win\afeui\Release\shared\fonts\         copied next to the exe
+  build\win\afeui\Release\shared\json\          copied next to the exe
+  build\win\afeui\Release\LICENSES.md           third-party licences
+  build\win\afeui\Release\afeui_shots.exe
+  build\win\tests\Release\afecore_tests.exe
+
+Open the generated solution in the IDE if you want to debug:
+
+  start build\win\AfeBench.sln
+
+In Solution Explorer, right-click "afebench" > "Set as Startup Project", choose
+the "Release" or "Debug" configuration, and press F5.
+
+Debug build:  cmake --build build\win --config Debug --parallel
+              (outputs go to ...\Debug\ instead of ...\Release\)
+
+
+3. Alternative: File > Open > Folder in Visual Studio
+-----------------------------------------------------
+1. File > Open > Folder... and choose  Software\win  (the folder that contains
+   CMakeLists.txt).
+2. VS configures the project with CMake. Wait until the Output window
+   (Show output from: CMake) says "CMake generation finished".
+3. In the configuration box on the toolbar, choose "x64-Release" or add one with
+   "Manage Configurations...".
+4. Choose "afebench.exe" as the startup item (the drop-down next to the green
+   arrow), then Build > Build All, and Debug > Start.
+
+By default this mode writes its output to Software\win\out\ and its own state to
+Software\win\.vs\. Git does NOT ignore these folders, so don't commit them.
+Alternatively, set "Build root" in "Manage Configurations..." to
+  ${projectDir}\..\build\vs-${name}
+so the output also goes to the ignored build\ folder.
+
+
+4. Running the tests
+--------------------
+From the Software folder, after a Release build:
+
+  ctest --test-dir build\win -C Release --output-on-failure
+
+or each program on its own:
+
+  build\win\tests\Release\afecore_tests.exe
+  build\win\afeui\Release\afeui_tests.exe
+  build\win\afeui\Release\afeui_shots.exe --out build\shots --compare win\afeui\shots
+
+afeui_shots prints "SHOTS OK (10)" when the screenshots match the references in
+win\afeui\shots (made on Linux with GCC). MSVC may round a few floating-point
+values differently, so a small number of pixels may differ. Open the PNG files
+in build\shots and compare them with win\afeui\shots. If the differences are
+only single pixels, allow them with  --tol N  (N = differing pixels allowed per
+shot). Do not replace the references (--update) unless the change is intended.
+
+
+5. Running the application
+--------------------------
+- Start build\win\afeui\Release\afebench.exe.
+- Without a board: Board > Connect board A... > "Emulator" runs a built-in
+  emulated board.
+- With a board: choose its COM port (CH340 adapters are recognised), 921600 Bd
+  (115200 for the separate TX board), and enter the board serial number.
+- Settings and the board map:  %APPDATA%\AFE Test Bench\
+  Results and calibration:     Documents\AFE Test Bench\results\
+- The exe folder runs on its own: you can copy it to another PC (with
+  shared\ and LICENSES.md next to the exe). The program then finds its fonts and
+  limits there. Otherwise it uses the Software folder it was built from. The
+  environment variable AFE_SOFTWARE_DIR overrides both.
+
+
+6. CMake options and troubleshooting
+------------------------------------
+Pass options when you configure, e.g.  cmake -S win -B build\win -DAFE_WERROR=OFF ...
+
+  AFE_WERROR=OFF     Warnings are not errors. The project uses /W4 /WX. Use this
+                     option if the first MSVC build stops on warnings only, and
+                     report or fix the warnings afterwards.
+  AFE_BUILD_UI=OFF   Build only afecore and its tests (nothing is downloaded
+                     except GoogleTest).
+  BUILD_TESTING=OFF  No test programs.
+
+- "Could not download" / hash mismatch: check the proxy or firewall. Delete
+  build\win\_deps and configure again.
+- "Direct3D 11 is not available" at start-up: the program falls back to the WARP
+  software renderer automatically. This message means that failed too. Update
+  the graphics driver, or run the program locally instead of over remote desktop.
+- Fonts missing / blank text: shared\fonts must be next to the exe, or
+  AFE_SOFTWARE_DIR must point at the Software folder.
+- Start again from scratch: delete build\win and run step 2 again.
+
+The Linux checks (run_checks.sh) do not run on Windows. They need iverilog,
+Python with PyYAML, and a POSIX shell. Run them on Linux or WSL.
