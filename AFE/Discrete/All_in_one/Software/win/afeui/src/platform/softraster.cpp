@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 #include "imgui.h"
 
@@ -159,13 +161,9 @@ std::uint32_t be32(const std::uint8_t* p) {
 }  // namespace
 
 bool Image::load_png(const std::string& path, Image& out) {
-    FILE* f = std::fopen(path.c_str(), "rb");
+    std::ifstream f(path, std::ios::binary);   // not fopen: deprecated by MSVC (C4996)
     if (!f) return false;
-    std::vector<std::uint8_t> d;
-    std::uint8_t buf[65536];
-    std::size_t k;
-    while ((k = std::fread(buf, 1, sizeof buf, f)) > 0) d.insert(d.end(), buf, buf + k);
-    std::fclose(f);
+    std::vector<std::uint8_t> d((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (d.size() < 33 || std::memcmp(d.data(), "\x89PNG", 4) != 0) return false;
     int w = 0, h = 0;
     std::vector<std::uint8_t> idat;

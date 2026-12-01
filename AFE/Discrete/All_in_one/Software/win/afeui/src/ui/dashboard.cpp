@@ -71,7 +71,7 @@ private:
             const char* name;
             bool on, fresh;
         };
-        bool f0, f1, f2, f2b, f3, f4, f5;
+        bool f0 = false, f1 = false, f2 = false, f2b = false, f3 = false, f4 = false, f5 = false;
         std::string sel = s.block.empty() ? "TX" : s.block;
         bool mmcm = bit(s, sel.c_str(), "STATUS", "MMCM_LOCKED", f0);
         bool txa = bit(s, "TX", "STATUS", "TX_ACTIVE", f1);

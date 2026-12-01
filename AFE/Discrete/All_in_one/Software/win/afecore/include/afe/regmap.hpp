@@ -61,8 +61,10 @@ inline std::uint32_t rmw_base(const Register& r, std::uint32_t v) { return v & r
 // (register, byte index) at a byte address, decode aliases applied; {nullptr, 0} if unmapped
 inline std::pair<const Register*, int> at(const Block& b, std::uint32_t addr) {
     std::uint32_t a = addr & ((1u << b.addr_bits) - 1u);
-    for (const auto& r : b.registers)
-        if (r.addr <= a && a < r.addr + r.nbytes()) return {&r, static_cast<int>(a - r.addr)};
+    for (const auto& r : b.registers) {
+        const std::uint32_t lo = r.addr, hi = lo + r.nbytes();   // unsigned throughout (MSVC C4018)
+        if (lo <= a && a < hi) return {&r, static_cast<int>(a - lo)};
+    }
     return {nullptr, 0};
 }
 

@@ -264,7 +264,7 @@ public:
             std::string g;
             switch (b.kind) {
             case Block::Kind::Heading: {
-                if (i) ImGui::Dummy(ImVec2(0, skin::px(b.level == 1 ? 2 : 6)));
+                if (i) ImGui::Dummy(ImVec2(0, skin::px(b.level == 1 ? 2.0f : 6.0f)));
                 ImGui::SetCursorScreenPos(ImVec2(x0, ImGui::GetCursorScreenPos().y));
                 ImGui::PushFont(skin::fonts().bold);
                 g = flow(b.spans, x0, right);

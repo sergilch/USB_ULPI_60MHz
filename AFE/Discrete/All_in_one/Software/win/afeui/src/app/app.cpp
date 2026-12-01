@@ -13,6 +13,7 @@
 #include "afe/procedure.hpp"
 #include "afe/regmap.hpp"
 #include "afe/rxdecode.hpp"
+#include "app/actionlog.hpp"
 #include "implot.h"
 #include "ui/windows.hpp"
 
@@ -81,9 +82,25 @@ App::App(Options o) : opt(std::move(o)), p_(std::make_unique<Pending>()) {
         b.emulator_answers = settings.emu_answers;
         b.set_serial(settings.serial[static_cast<std::size_t>(i)]);
     }
+#ifndef NDEBUG
+    opt.debug = true;   // a Debug build always records
+#endif
+    if (opt.debug || settings.debug_log) set_action_log(true);
     apply_lang(settings.lang);
     apply_skin(settings.skin, settings.scale);
     open_main_groups();
+}
+
+void App::set_action_log(bool on) {
+    if (!on) {
+        if (actionlog::enabled()) actionlog::write("log", "off (Options)");
+        actionlog::stop();
+        return;
+    }
+    if (actionlog::enabled() || opt.log_dir.empty()) return;
+    if (actionlog::start(actionlog::new_file(opt.log_dir)))
+        actionlog::write("log", "on: language " + settings.lang + ", scale " + std::to_string(settings.scale) +
+                                    (opt.debug ? ", --debug" : ""));
 }
 
 App::~App() {
@@ -123,6 +140,7 @@ void App::apply_skin(skin::Kind k, int scale) {
 }
 
 void App::request_skin(skin::Kind k, int scale) {
+    actionlog::write("skin", std::string(k == skin::Kind::Modern ? "modern" : "win311") + " x" + std::to_string(scale));
     skin_pending_ = true;
     skin_req_ = k;
     scale_req_ = scale;
@@ -140,7 +158,10 @@ void App::end_frame() {
     apply_skin(skin_req_, scale_req_);
 }
 
-void App::request_lang(const std::string& code) { lang_req_ = code; }
+void App::request_lang(const std::string& code) {
+    actionlog::write("language", code);
+    lang_req_ = code;
+}
 
 // texts shown in English (no translation) or with no text at all: once each into the
 // session logs (SOFTWARE_PLAN.md section 7: missing keys fall back to English, logged)
@@ -182,6 +203,7 @@ void App::load_settings() {
         if (const auto* v = j.find("verify")) settings.verify = v->as_bool();
         if (const auto* v = j.find("auto_switch")) settings.auto_switch = v->as_bool();
         if (const auto* v = j.find("emu_answers")) settings.emu_answers = v->as_bool();
+        if (const auto* v = j.find("debug_log")) settings.debug_log = v->as_bool();
         settings.lang = j.get_string("lang", "en");
         if (const auto* bs = j.find("boards"))
             for (std::size_t i = 0; i < 2 && i < bs->size(); ++i) {
@@ -211,6 +233,7 @@ void App::save_settings() const {
     j["verify"] = settings.verify;
     j["auto_switch"] = settings.auto_switch;
     j["emu_answers"] = settings.emu_answers;
+    j["debug_log"] = settings.debug_log;
     j["lang"] = settings.lang;
     afe::Json bs = afe::Json::array();
     for (std::size_t i = 0; i < 2; ++i) {
@@ -287,6 +310,7 @@ Window* App::find(const std::string& id) {
 
 Window* App::show(std::unique_ptr<Window> w) {
     if (Window* e = find(w->id)) {
+        actionlog::write(e->open ? "focus" : "reopen", e->id);
         e->open = true;
         e->st.minimized = false;
         e->st.focus = true;
@@ -298,7 +322,8 @@ Window* App::show(std::unique_ptr<Window> w) {
     w->default_pos = ImVec2(skin::px(8) + step * static_cast<float>(n % 8), skin::px(8) + step * static_cast<float>(n % 8));
     if (w->id.rfind("group:", 0) == 0) w->default_pos = w->id == "group:main" ? ImVec2(skin::px(8), skin::px(8)) : ImVec2(skin::px(8), skin::px(230));
     w->st.focus = true;
-    windows.push_back(std::move(w));
+    actionlog::write("open", w->id);
+    windows.push_back(std::move(w));   // never inside the frame's loop over windows: it indexes
     return windows.back().get();
 }
 
@@ -445,6 +470,7 @@ void App::take_results() {
 }
 
 void App::frame() {
+    actionlog::set_frame(ImGui::GetFrameCount());
     if (!opt.threaded)
         for (auto& b : boards) b->pump(1);
     for (std::size_t i = 0; i < 2; ++i) snap[i] = boards[i]->snapshot();
@@ -472,24 +498,39 @@ void App::frame() {
     if (opt.caption) caption_bar(cap_h);
 
     // ---- MDI children
-    for (auto& w : windows) {
+    // By index, over the windows present at the start: a body may open windows (the desktop
+    // icons do), and windows.push_back can reallocate the vector, which left a range-for
+    // with a dangling iterator (the crash on opening windows from the icons).  The Window
+    // objects themselves stay put (unique_ptr); new windows are drawn from the next frame.
+    const std::size_t n_win = windows.size();
+    for (std::size_t i = 0; i < n_win; ++i) {
+        Window* w = windows[i].get();
         if (!w->open) continue;
         ImGui::PushID(w->id.c_str());
         std::string t = w->title() + "###" + w->id;
         if (skin::MdiBegin(t.c_str(), &w->open, w->st, w->default_pos, w->default_size(), workspace, w->flags())) {
             if (!w->st.minimized) {
+                actionlog::set_context(w->id);
                 w->body(*this);
+                actionlog::set_context("");
                 skin::MdiEnd();
             }
         }
         ImGui::PopID();
     }
     windows.erase(std::remove_if(windows.begin(), windows.end(),
-                                 [](const auto& w) { return !w->open && w->id.rfind("group:", 0) != 0; }),
+                                 [](const auto& w) {
+                                     bool gone = !w->open && w->id.rfind("group:", 0) != 0;
+                                     if (gone) actionlog::write("close", w->id);
+                                     return gone;
+                                 }),
                   windows.end());
 
     status_bar(vp->Pos.y + vp->Size.y - sb_h, sb_h);
-    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) open_help("index");
+    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
+        actionlog::write("key", "F1");
+        open_help("index");
+    }
     prompts();
     dialogs();
 }
@@ -584,6 +625,14 @@ void App::menu_bar() {
             for (auto& b : boards) b->auto_switch_emulator = settings.auto_switch;
         if (skin::MenuItem(tr("menu.emu_answers").c_str(), nullptr, &settings.emu_answers))
             for (auto& b : boards) b->emulator_answers = settings.emu_answers;
+        ImGui::Separator();
+        bool rec = actionlog::enabled();
+        if (skin::MenuItem(tr("menu.debug_log").c_str(), nullptr, &rec, !opt.log_dir.empty())) {
+            settings.debug_log = rec;
+            set_action_log(rec || opt.debug);
+        }
+        if (rec && skin::MenuItem(tr("menu.debug_log_open").c_str()) && open_document)
+            open_document(std::filesystem::path(actionlog::path()).parent_path().string());
         skin::EndMenu();
     }
     if (skin::BeginMenu(tr("menu.board").c_str())) {

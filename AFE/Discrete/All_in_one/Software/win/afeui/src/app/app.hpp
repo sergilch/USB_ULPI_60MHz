@@ -50,6 +50,7 @@ struct Settings {
     std::array<Connection, 2> conn;
     std::array<std::string, 2> serial{"AIO-A", "AIO-B"};
     std::string lang = "en";
+    bool debug_log = false;      // Options > Record user actions (debug)
 };
 
 class App {
@@ -61,6 +62,8 @@ public:
         std::string boardmap_path;   // C11 ("" = not stored)
         bool threaded = true;        // false: pump the workers in frame() (headless)
         bool caption = false;        // draw the application caption (headless shots)
+        std::string log_dir;         // debug action logs ("" = none: tests, shots)
+        bool debug = false;          // --debug / Debug build: record the actions from the start
     };
     explicit App(Options opt);
     ~App();
@@ -150,6 +153,7 @@ private:
     std::string lang_req_;
     std::set<std::string> lang_logged_;   // texts without translation already in the log
     void log_lang_gaps();
+    void set_action_log(bool on);   // starts / stops the debug action log (actionlog.hpp)
     struct Pending;
     std::unique_ptr<Pending> p_;
 };

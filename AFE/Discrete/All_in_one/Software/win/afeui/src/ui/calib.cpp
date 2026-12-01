@@ -62,7 +62,7 @@ public:
         bool con = s.connected();
         afe::Json entries, history;
         std::string path, status;
-        bool loaded;
+        bool loaded = false;
         {
             std::lock_guard<std::mutex> lk(st_->m);
             entries = st_->entries;

@@ -108,6 +108,19 @@ shot). Do not replace the references (--update) unless the change is intended.
 - Options > Language switches between English and Russian; F1 opens the help.
   A report (Report button of a result or of the procedure runner) opens in the
   default browser.
+- Debug record of user actions (to report a crash or a wrong behaviour):
+  start the program with  afebench.exe --debug , or tick Options > "Record user
+  actions (debug)" (kept for the next start; a Debug build always records).
+  Each start writes  %APPDATA%\AFE Test Bench\logs\actions_<date>_<time>.log :
+  every window opened / closed, every button, menu item, checkbox and icon
+  clicked, each board job (start / end / error) and link change, one line each,
+  written at once. If the program crashes, the last line is "CRASH exception
+  0x... at afebench.exe+0x..." and a minidump  actions_<...>.dmp  lies beside
+  the log. Send both files (the .dmp is only useful with the matching build; a
+  RelWithDebInfo build also writes the .pdb needed to read it:
+    cmake --build build\win --config RelWithDebInfo --parallel ).
+  Options > "Open the action log folder" opens the folder. The newest 20 logs
+  are kept.
 - The exe folder runs on its own: you can copy it to another PC (with
   shared\ and LICENSES.md next to the exe). The program then finds its fonts and
   limits there. Otherwise it uses the Software folder it was built from. The

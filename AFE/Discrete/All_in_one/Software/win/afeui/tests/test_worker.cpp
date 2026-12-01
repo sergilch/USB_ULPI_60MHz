@@ -1,13 +1,18 @@
 // test_worker.cpp - the board worker in threaded mode (as afebench.exe runs it; the shot
 // scenes use the synchronous mode): connect an emulated board, polling, user jobs in order,
-// errors reported in the snapshot, cancel of a waiting job, disconnect, clean shutdown.
+// errors reported in the snapshot, cancel of a waiting job, disconnect, clean shutdown;
+// the debug action log written from the worker threads.
 #include <gtest/gtest.h>
 
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <thread>
 
+#include "app/actionlog.hpp"
 #include "app/board.hpp"
 
 using afeui::BoardCtx;
@@ -90,4 +95,45 @@ TEST(ThreadedWorker, DestroyWhileBusy) {
     ASSERT_TRUE(wait_for([&] { return started.load(); }));
     w.reset();
     SUCCEED();
+}
+
+// the debug action log written from two board threads and this (UI) thread at once
+// (ThreadSanitizer: no race on the file, the frame number or the window context)
+TEST(ThreadedWorker, ActionLogFromWorkerThreads) {
+    namespace fs = std::filesystem;
+    fs::path p = fs::temp_directory_path() / "afeui_actions_threads.log";
+    fs::remove(p);
+    ASSERT_TRUE(afeui::actionlog::start(p.string()));
+    {
+        BoardWorker a("A", true), b("B", true);
+        a.poll_interval = b.poll_interval = 0.01;
+        a.connect(emulator(1));
+        b.connect(emulator(2));
+        ASSERT_TRUE(wait_for([&] { return a.snapshot().connected() && b.snapshot().connected(); }));
+        std::atomic<int> done{0};
+        for (int i = 0; i < 20; ++i) {
+            a.post("job a", [&](BoardCtx& c) { c.link->read_id(); ++done; });
+            b.post("job b", [&](BoardCtx& c) { c.link->read_id(); ++done; });
+            afeui::actionlog::set_frame(i);
+            afeui::actionlog::set_context(i % 2 ? "A:TX" : "");
+            afeui::actionlog::write("button", "x");
+        }
+        ASSERT_TRUE(wait_for([&] { return done.load() == 40; }));
+        afeui::actionlog::set_context("");
+    }
+    afeui::actionlog::stop();
+    std::ifstream f(p);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    std::string s = ss.str();
+    auto count = [&](const std::string& what) {
+        std::size_t n = 0;
+        for (std::size_t q = s.find(what); q != std::string::npos; q = s.find(what, q + 1)) ++n;
+        return n;
+    };
+    EXPECT_EQ(count("job end  A: job a"), 20u);   // (connecting posts its own jobs too)
+    EXPECT_EQ(count("job end  B: job b"), 20u);
+    EXPECT_NE(s.find("button  x  [A:TX]"), std::string::npos);
+    EXPECT_EQ(s.find("job end  A: job a  ["), std::string::npos);   // no window context on a worker line
+    fs::remove(p);
 }

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "afe/lang.hpp"
+#include "app/actionlog.hpp"
 #include "imgui_internal.h"
 #include "misc/freetype/imgui_freetype.h"
 
@@ -279,7 +280,7 @@ static void Triangle(ImDrawList* dl, ImVec2 c, float half, bool up, ImU32 col) {
 }
 
 // ====================================================================== widgets
-bool Button(const char* label, ImVec2 size, bool is_default, bool enabled) {
+static bool button_impl(const char* label, ImVec2 size, bool is_default, bool enabled) {
     if (!is311()) {
         if (!enabled) ImGui::BeginDisabled();
         bool r = ImGui::Button(label, size);
@@ -337,7 +338,7 @@ bool Button(const char* label, ImVec2 size, bool is_default, bool enabled) {
     return pressed;
 }
 
-bool Checkbox(const char* label, bool* v, bool enabled) {
+static bool checkbox_impl(const char* label, bool* v, bool enabled) {
     if (!is311()) {
         if (!enabled) ImGui::BeginDisabled();
         bool r = ImGui::Checkbox(label, v);
@@ -355,7 +356,7 @@ bool Checkbox(const char* label, bool* v, bool enabled) {
     ImRect bb(pos, ImVec2(pos.x + box + (ts.x > 0 ? st.ItemInnerSpacing.x + ts.x : 0), pos.y + h));
     ImGui::ItemSize(bb, 0);
     if (!ImGui::ItemAdd(bb, id)) return false;
-    bool hovered, held;
+    bool hovered = false, held = false;
     bool pressed = enabled && ImGui::ButtonBehavior(bb, id, &hovered, &held);
     if (pressed) {
         *v = !*v;
@@ -384,7 +385,7 @@ bool Checkbox(const char* label, bool* v, bool enabled) {
     return pressed;
 }
 
-bool Radio(const char* label, bool active, bool enabled) {
+static bool radio_impl(const char* label, bool active, bool enabled) {
     if (!is311()) {
         if (!enabled) ImGui::BeginDisabled();
         bool r = ImGui::RadioButton(label, active);
@@ -402,7 +403,7 @@ bool Radio(const char* label, bool active, bool enabled) {
     ImRect bb(pos, ImVec2(pos.x + box + (ts.x > 0 ? st.ItemInnerSpacing.x + ts.x : 0), pos.y + h));
     ImGui::ItemSize(bb, 0);
     if (!ImGui::ItemAdd(bb, id)) return false;
-    bool hovered, held;
+    bool hovered = false, held = false;
     bool pressed = enabled && ImGui::ButtonBehavior(bb, id, &hovered, &held);
     if (pressed) ImGui::MarkItemEdited(id);
     const Palette& p = pal();
@@ -502,7 +503,7 @@ static bool predict_hover(ImVec2 a, ImVec2 b) {
     return ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(a, b);
 }
 
-bool Selectable(const char* label, bool selected, ImGuiSelectableFlags flags, ImVec2 size) {
+static bool selectable_impl(const char* label, bool selected, ImGuiSelectableFlags flags, ImVec2 size) {
     if (!is311()) return ImGui::Selectable(label, selected, flags, size);
     ImVec2 p = ImGui::GetCursorScreenPos();
     float w = size.x > 0 ? size.x : ImGui::GetContentRegionAvail().x;
@@ -514,7 +515,7 @@ bool Selectable(const char* label, bool selected, ImGuiSelectableFlags flags, Im
     return r;
 }
 
-bool MenuItem(const char* label, const char* shortcut, bool selected, bool enabled) {
+static bool menu_item_impl(const char* label, const char* shortcut, bool selected, bool enabled) {
     if (!is311()) return ImGui::MenuItem(label, shortcut, selected, enabled);
     ImVec2 p = ImGui::GetCursorScreenPos();
     bool hot = enabled && predict_hover(p, ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y + ImGui::GetTextLineHeight()));
@@ -527,7 +528,7 @@ bool MenuItem(const char* label, const char* shortcut, bool selected, bool enabl
     return r;
 }
 
-bool MenuItem(const char* label, const char* shortcut, bool* p_selected, bool enabled) {
+static bool menu_item_impl(const char* label, const char* shortcut, bool* p_selected, bool enabled) {
     if (MenuItem(label, shortcut, p_selected ? *p_selected : false, enabled)) {
         if (p_selected) *p_selected = !*p_selected;
         return true;
@@ -701,7 +702,7 @@ void DrawIcon(ImDrawList* dl, ImVec2 at, Icon icon, float size) {
     }
 }
 
-bool IconButton(const char* label, Icon icon, bool* double_clicked) {
+static bool icon_button_impl(const char* label, Icon icon, bool* double_clicked) {
     ImGuiWindow* w = ImGui::GetCurrentWindow();
     if (w->SkipItems) return false;
     ImGuiID id = w->GetID(label);
@@ -712,7 +713,7 @@ bool IconButton(const char* label, Icon icon, bool* double_clicked) {
     ImRect bb(pos, ImVec2(pos.x + cell, pos.y + isz + 4 * s + ts.y + 2 * s));
     ImGui::ItemSize(bb, 0);
     if (!ImGui::ItemAdd(bb, id)) return false;
-    bool hovered, held;
+    bool hovered = false, held = false;
     bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_PressedOnClickRelease);
     if (double_clicked) *double_clicked = hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     ImDrawList* dl = w->DrawList;
@@ -732,7 +733,7 @@ static float title_h() { return std::floor(ImGui::GetFontSize() + px(5)); }
 static float frame_w() { return is311() ? px(4) : px(1); }
 
 static bool BoxButton(ImGuiID id, ImRect r, int kind /*0 sys, 1 min, 2 max, 3 restore*/) {
-    bool hovered, held;
+    bool hovered = false, held = false;
     bool pressed = ImGui::ItemAdd(r, id) && ImGui::ButtonBehavior(r, id, &hovered, &held);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Palette& p = pal();
@@ -986,6 +987,55 @@ void EndDialog() {
     ImGui::EndGroup();
     --g_dlg_depth;
     ImGui::EndPopup();
+}
+
+
+// ---------------------------------------------------------------- action log (debug)
+// The public widgets: the implementations above plus one line in the action log per
+// click (actionlog.hpp; nothing when the log is off).
+namespace {
+void act(const char* kind, const char* label) {
+    if (actionlog::enabled()) actionlog::write(kind, actionlog::label(label));
+}
+}  // namespace
+
+bool Button(const char* label, ImVec2 size, bool is_default, bool enabled) {
+    bool r = button_impl(label, size, is_default, enabled);
+    if (r) act("button", label);
+    return r;
+}
+bool Checkbox(const char* label, bool* v, bool enabled) {
+    bool r = checkbox_impl(label, v, enabled);
+    if (r && actionlog::enabled()) actionlog::write("check", actionlog::label(label) + (*v ? " = on" : " = off"));
+    return r;
+}
+bool Radio(const char* label, bool active, bool enabled) {
+    bool r = radio_impl(label, active, enabled);
+    if (r) act("radio", label);
+    return r;
+}
+bool Selectable(const char* label, bool selected, ImGuiSelectableFlags flags, ImVec2 size) {
+    bool r = selectable_impl(label, selected, flags, size);
+    if (r) act("select", label);
+    return r;
+}
+bool MenuItem(const char* label, const char* shortcut, bool selected, bool enabled) {
+    bool r = menu_item_impl(label, shortcut, selected, enabled);
+    if (r) act("menu", label);
+    return r;
+}
+bool MenuItem(const char* label, const char* shortcut, bool* p_selected, bool enabled) {
+    bool r = menu_item_impl(label, shortcut, p_selected, enabled);
+    if (r && actionlog::enabled())
+        actionlog::write("menu", actionlog::label(label) + (p_selected ? (*p_selected ? " = on" : " = off") : ""));
+    return r;
+}
+bool IconButton(const char* label, Icon icon, bool* double_clicked) {
+    bool dbl = false;
+    bool r = icon_button_impl(label, icon, &dbl);
+    if (dbl) act("icon", label);
+    if (double_clicked) *double_clicked = dbl;
+    return r;
 }
 
 }  // namespace afeui::skin

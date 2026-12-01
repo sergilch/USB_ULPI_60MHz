@@ -10,9 +10,9 @@ namespace afe::usb {
 namespace {
 const std::vector<std::pair<std::string, std::uint8_t>>& pids() {
     static const std::vector<std::pair<std::string, std::uint8_t>> p{
-        {"OUT", 0xE1}, {"IN", 0x69}, {"SOF", 0xA5}, {"SETUP", 0x2D}, {"DATA0", 0xC3}, {"DATA1", 0x4B},
-        {"DATA2", 0x87}, {"MDATA", 0x0F}, {"ACK", 0xD2}, {"NAK", 0x5A}, {"STALL", 0x1E}, {"NYET", 0x96},
-        {"PRE", 0x3C}, {"SPLIT", 0x78}, {"PING", 0xB4}};
+        {"OUT", std::uint8_t{0xE1}}, {"IN", std::uint8_t{0x69}}, {"SOF", std::uint8_t{0xA5}}, {"SETUP", std::uint8_t{0x2D}}, {"DATA0", std::uint8_t{0xC3}}, {"DATA1", std::uint8_t{0x4B}},
+        {"DATA2", std::uint8_t{0x87}}, {"MDATA", std::uint8_t{0x0F}}, {"ACK", std::uint8_t{0xD2}}, {"NAK", std::uint8_t{0x5A}}, {"STALL", std::uint8_t{0x1E}}, {"NYET", std::uint8_t{0x96}},
+        {"PRE", std::uint8_t{0x3C}}, {"SPLIT", std::uint8_t{0x78}}, {"PING", std::uint8_t{0xB4}}};
     return p;
 }
 bool is_data(const std::string& n) { return n == "DATA0" || n == "DATA1" || n == "DATA2" || n == "MDATA"; }

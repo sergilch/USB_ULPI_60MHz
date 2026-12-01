@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "afe/regmap.hpp"
+#include "app/actionlog.hpp"
 
 namespace afeui {
 
@@ -456,6 +457,7 @@ void BoardWorker::on_id(const std::string& block) {
 }
 
 void BoardWorker::set_error(const std::string& e) {
+    actionlog::write("error", role + ": " + e);
     std::lock_guard<std::mutex> lk(m_);
     snap_.error = e;
     snap_.error_id++;
@@ -495,6 +497,7 @@ void BoardWorker::run_item(Item& it) {
     cancel_ = false;
     double t0 = ctx_.raw ? ctx_.raw->clock().now() : 0;
     if (it.user) {
+        actionlog::write("job", role + ": " + it.what);
         std::lock_guard<std::mutex> lk(m_);
         snap_.busy = it.what;
         snap_.busy_s = 0;
@@ -502,7 +505,7 @@ void BoardWorker::run_item(Item& it) {
     }
     try {
         it.job(ctx_);
-    } catch (const afe::Cancelled& e) {
+    } catch (const afe::Cancelled&) {
         set_error(tr("err.cancelled", {it.what}));
         if (ctx_.session) {   // never leave a TX driving after an abort (SR14)
             try {
@@ -527,6 +530,7 @@ void BoardWorker::run_item(Item& it) {
         snap_.busy.clear();
         snap_.busy_s = ctx_.raw ? ctx_.raw->clock().now() - t0 : 0;
     }
+    if (it.user) actionlog::write("job end", role + ": " + it.what);
     if (ctx_.session) ctx_.publish();
 }
 
@@ -557,7 +561,7 @@ void BoardWorker::pump(int polls) {
 
 void BoardWorker::poll() {
     if (!ctx_.session) {
-        bool retry;
+        bool retry = false;
         {
             std::lock_guard<std::mutex> lk(m_);
             retry = want_open_ && snap_.link == LinkState::Lost && wall_time() - last_try_ > 1.0;
@@ -617,6 +621,7 @@ void BoardWorker::poll() {
 }
 
 void BoardWorker::do_close(LinkState st) {
+    actionlog::write("link", role + ": closed (" + std::to_string(static_cast<int>(st)) + ")");
     if (ctx_.session) {   // keep the shadows for C5 and the integrity check (C12)
         carried_.clear();
         for (const char* b : afe::emu::AioBoard::ORDER) carried_[b] = ctx_.session->driver(b).shadow();
@@ -641,6 +646,7 @@ void BoardWorker::do_close(LinkState st) {
 }
 
 void BoardWorker::do_connect() {
+    actionlog::write("link", role + ": connecting");
     Connection c;
     std::string serial;
     {

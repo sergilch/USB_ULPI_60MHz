@@ -405,6 +405,8 @@
   "menu.cascade": "Cascade",
   "menu.connect_a": "Connect board A...",
   "menu.connect_b": "Connect board B...",
+  "menu.debug_log": "Record user actions (debug)",
+  "menu.debug_log_open": "Open the action log folder",
   "menu.disconnect": "Disconnect {0}",
   "menu.emu_answers": "Emulator: answer [M] readings",
   "menu.emu_switch": "Emulator: flip the switches",

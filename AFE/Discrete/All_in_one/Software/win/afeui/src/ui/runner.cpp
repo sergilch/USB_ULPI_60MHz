@@ -65,7 +65,7 @@ public:
         // a copy of the state for this frame
         afe::Json steps;
         std::string current, path, status;
-        bool running;
+        bool running = false;
         {
             std::lock_guard<std::mutex> lk(st_->m);
             steps = st_->steps;

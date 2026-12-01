@@ -4,6 +4,8 @@
 //
 // Folders:
 //   %APPDATA%\AFE Test Bench\settings.json, boardmap.json    (App::Options settings / boardmap)
+//   %APPDATA%\AFE Test Bench\logs\actions_*.log (+ .dmp)    debug action log: --debug, a Debug
+//                                                            build, or Options > Record user actions
 //   Documents\AFE Test Bench\results                         (App::Options outdir)
 //   shared\ (fonts, JSON): next to afebench.exe when present (an installed copy; sets
 //   AFE_SOFTWARE_DIR for afecore), else the repository's Software folder (compile time).
@@ -24,14 +26,18 @@
 #include <d3d11.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <dbghelp.h>   // MiniDumpWriteDump (crash record)
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <string>
 
 #include "afe/results.hpp"
+#include "app/actionlog.hpp"
 #include "app/app.hpp"
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
@@ -227,6 +233,56 @@ LRESULT WINAPI wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+// ---------------------------------------------------------------- crash record (debug)
+// With the action log on: the exception code, the address as module+offset (resolve it
+// with the PDB of the same build, e.g. RelWithDebInfo) and a minidump beside the log
+// (open the .dmp in Visual Studio with the PDB).  Windows error reporting continues as usual.
+LONG WINAPI on_crash(EXCEPTION_POINTERS* ep) {
+    if (!afeui::actionlog::enabled()) return EXCEPTION_CONTINUE_SEARCH;
+    const EXCEPTION_RECORD* er = ep->ExceptionRecord;
+    std::string where = "?";
+    HMODULE mod = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(er->ExceptionAddress), &mod)) {
+        wchar_t name[MAX_PATH] = L"";
+        GetModuleFileNameW(mod, name, MAX_PATH);
+        char off[32];
+        std::snprintf(off, sizeof off, "+0x%llx",
+                      static_cast<unsigned long long>(static_cast<const char*>(er->ExceptionAddress) - reinterpret_cast<const char*>(mod)));
+        where = narrow(fs::path(name).filename().wstring()) + off;
+    }
+    char code[32];
+    std::snprintf(code, sizeof code, "0x%08lX", static_cast<unsigned long>(er->ExceptionCode));
+    afeui::actionlog::write("CRASH", std::string("exception ") + code + " at " + where);
+    std::string log = afeui::actionlog::path();
+    if (!log.empty()) {
+        std::wstring dump = fs::path(widen(log)).replace_extension(L".dmp").wstring();
+        HANDLE f = CreateFileW(dump.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f != INVALID_HANDLE_VALUE) {
+            MINIDUMP_EXCEPTION_INFORMATION mei{GetCurrentThreadId(), ep, FALSE};
+            BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
+                                        static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo),
+                                        &mei, nullptr, nullptr);
+            CloseHandle(f);
+            if (ok) afeui::actionlog::write("CRASH", "minidump " + narrow(dump));
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+// a C++ exception nobody caught
+void on_terminate() {
+    std::string what = "unknown";
+    try {
+        if (auto e = std::current_exception()) std::rethrow_exception(e);
+    } catch (const std::exception& x) {
+        what = x.what();
+    } catch (...) {
+    }
+    afeui::actionlog::write("CRASH", "uncaught C++ exception: " + what);
+    std::abort();
+}
+
 }  // namespace
 
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show) {
@@ -243,6 +299,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show) {
     fs::create_directories(appdata, ec);
     fs::create_directories(results, ec);
     bool first_start = !fs::exists(appdata / L"settings.json");
+    SetUnhandledExceptionFilter(on_crash);   // writes only while the action log is on
+    std::set_terminate(on_terminate);
 
     // ---- window: 1280 x 900 at 100 %, scaled for the primary monitor
     float dpi = ImGui_ImplWin32_GetDpiScaleForMonitor(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY));
@@ -284,6 +342,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show) {
         o.boardmap_path = narrow((appdata / L"boardmap.json").wstring());
         o.threaded = true;
         o.caption = false;   // the native title bar
+        o.log_dir = narrow((appdata / L"logs").wstring());   // debug action logs (actionlog.hpp)
+        o.debug = std::wstring(GetCommandLineW()).find(L"--debug") != std::wstring::npos;
         afeui::App app(o);
         g_app = &app;
         app.file_dialog = file_dialog;
