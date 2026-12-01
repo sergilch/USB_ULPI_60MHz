@@ -1,0 +1,134 @@
+{
+ "generated_from": "procedures/cdr_bringup.yaml",
+ "id": "cdr_bringup",
+ "title": "CDR bring-up (D11)",
+ "src": "CDR/doc/cdr_board.md 10, steps 1-7",
+ "block": "CDR",
+ "steps": [
+  {
+   "id": "power",
+   "title": "rails, ECL current",
+   "kind": "manual",
+   "measure": [
+    {
+     "key": "cdr.rail.v5a",
+     "prompt": "+5V_A",
+     "unit": "V"
+    },
+    {
+     "key": "cdr.supply.i_ecl",
+     "prompt": "ECL current",
+     "unit": "A"
+    }
+   ]
+  },
+  {
+   "id": "enable",
+   "title": "CDR_EN: CLK_RX alive",
+   "kind": "auto",
+   "set": {
+    "block": "CDR",
+    "regs": {
+     "CTRL": {
+      "CDR_EN": 1
+     }
+    }
+   },
+   "expect": {
+    "block": "CDR",
+    "reg": "STATUS",
+    "fields": {
+     "MMCM_LOCKED": 1,
+     "RX_ALIVE": 1
+    }
+   }
+  },
+  {
+   "id": "coarse_curve",
+   "title": "coarse tuning curve (D6)",
+   "kind": "auto",
+   "action": "cdr_tuning_curve",
+   "args": {
+    "what": "coarse",
+    "start": 2000,
+    "stop": 4000,
+    "step": 100
+   }
+  },
+  {
+   "id": "va_curve",
+   "title": "V_A tuning curve (D6)",
+   "kind": "auto",
+   "action": "cdr_tuning_curve",
+   "args": {
+    "what": "va",
+    "start": 1600,
+    "stop": 3600,
+    "step": 100
+   }
+  },
+  {
+   "id": "calibration",
+   "title": "coarse from the on-board PLL, V_A calibration (D5)",
+   "kind": "auto",
+   "set": {
+    "block": "CDR",
+    "regs": {
+     "CTRL": {
+      "CSRC": "EXT"
+     }
+    }
+   },
+   "action": "cdr_freq_cal"
+  },
+  {
+   "id": "packets",
+   "title": "packet lock, gap 15, V_A +-0.5 % (D7)",
+   "kind": "auto",
+   "action": "cdr_packet_test",
+   "args": {
+    "length": 32,
+    "gap": 15,
+    "duration": 5
+   }
+  },
+  {
+   "id": "packets_long_gap",
+   "title": "packet lock, gap 255 (D7)",
+   "kind": "auto",
+   "action": "cdr_packet_test",
+   "args": {
+    "length": 32,
+    "gap": 255,
+    "duration": 5,
+    "detune_pct": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "ber",
+   "title": "PRBS7 BER, 60 s (D8)",
+   "kind": "auto",
+   "action": "cdr_ber",
+   "args": {
+    "duration": 60
+   }
+  },
+  {
+   "id": "bathtub",
+   "title": "bathtub, IDLY to the eye centre (D9)",
+   "kind": "auto",
+   "action": "cdr_bathtub",
+   "args": {
+    "dwell": 0.5
+   }
+  },
+  {
+   "id": "external",
+   "title": "external data: rate offset and jitter tolerance (D10)",
+   "kind": "manual",
+   "confirm": "Pattern generator on J2 / J3, DSRC = SMA: record lock / BER / CDR_CH_OUT per setting in the notes"
+  }
+ ]
+}

@@ -1,0 +1,570 @@
+{
+ "generated_from": "limits/aio_limits.yaml",
+ "version": 1,
+ "limits": {
+  "usb.hs.vhsoh": {
+   "desc": "HS high level (DP or DM to GND, 45 ohm load)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 360,
+   "max": 440,
+   "typ": 400,
+   "src": "USB3320 T4-5 VHSOH"
+  },
+  "usb.hs.vhsol": {
+   "desc": "HS low level",
+   "unit": "mV",
+   "kind": "limit",
+   "min": -10,
+   "max": 10,
+   "src": "USB3320 T4-5 VHSOL"
+  },
+  "usb.hs.volhs": {
+   "desc": "HS idle level",
+   "unit": "mV",
+   "kind": "limit",
+   "min": -10,
+   "max": 10,
+   "src": "USB3320 T4-5 VOLHS"
+  },
+  "usb.hs.vhssq": {
+   "desc": "HS squelch threshold (differential)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 100,
+   "max": 150,
+   "typ": 125,
+   "src": "USB3320 T4-5 VHSSQ"
+  },
+  "usb.hs.vhsdsc": {
+   "desc": "HS disconnect threshold (differential)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 525,
+   "max": 625,
+   "typ": 575,
+   "src": "AFE/doc/receiver.md (USB 2.0 window)"
+  },
+  "usb.hs.vchirpj": {
+   "desc": "chirp J (differential)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 700,
+   "max": 1100,
+   "src": "USB3320 T4-5 VCHIRPJ"
+  },
+  "usb.hs.vchirpk": {
+   "desc": "chirp K (differential)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": -900,
+   "max": -500,
+   "src": "USB3320 T4-5 VCHIRPK"
+  },
+  "usb.hs.thsr": {
+   "desc": "HS differential rise time 10-90 %",
+   "unit": "ps",
+   "kind": "limit",
+   "min": 500,
+   "src": "USB3320 T4-6 THSR"
+  },
+  "usb.hs.thsf": {
+   "desc": "HS differential fall time 10-90 %",
+   "unit": "ps",
+   "kind": "limit",
+   "min": 500,
+   "src": "USB3320 T4-6 THSF"
+  },
+  "usb.hs.zhsdrv": {
+   "desc": "HS / FS driver output impedance",
+   "unit": "ohm",
+   "kind": "limit",
+   "min": 40.5,
+   "max": 49.5,
+   "typ": 45,
+   "src": "USB3320 T4-5 ZHSDRV"
+  },
+  "usb.fs.tfr": {
+   "desc": "FS rise time (50 pF)",
+   "unit": "ns",
+   "kind": "limit",
+   "min": 4,
+   "max": 20,
+   "src": "USB3320 T4-6 TFR"
+  },
+  "usb.fs.tff": {
+   "desc": "FS fall time (50 pF)",
+   "unit": "ns",
+   "kind": "limit",
+   "min": 4,
+   "max": 20,
+   "src": "USB3320 T4-6 TFF"
+  },
+  "usb.fs.tfrfm": {
+   "desc": "FS rise / fall matching",
+   "unit": "%",
+   "kind": "limit",
+   "min": 90,
+   "max": 111.1,
+   "src": "USB3320 T4-6 TFRFM"
+  },
+  "usb.ls.tlr": {
+   "desc": "LS rise time (50-600 pF)",
+   "unit": "ns",
+   "kind": "limit",
+   "min": 75,
+   "max": 300,
+   "src": "USB3320 T4-6 TLR"
+  },
+  "usb.ls.tlf": {
+   "desc": "LS fall time (50-600 pF)",
+   "unit": "ns",
+   "kind": "limit",
+   "min": 75,
+   "max": 300,
+   "src": "USB3320 T4-6 TLF"
+  },
+  "usb.ls.tlrfm": {
+   "desc": "LS rise / fall matching",
+   "unit": "%",
+   "kind": "limit",
+   "min": 80,
+   "max": 125,
+   "src": "USB3320 T4-6 TLRFM"
+  },
+  "usb.fsls.vcrs": {
+   "desc": "FS / LS crossover voltage",
+   "unit": "V",
+   "kind": "limit",
+   "min": 1.3,
+   "max": 2.0,
+   "src": "USB3320 T4-6 VCRS"
+  },
+  "usb.fs.vfsoh": {
+   "desc": "FS high level (15 k to GND)",
+   "unit": "V",
+   "kind": "limit",
+   "min": 2.8,
+   "max": 3.6,
+   "src": "USB3320 T4-5 VFSOH"
+  },
+  "usb.fs.vfsol": {
+   "desc": "FS low level (1.5 k to 3.3 V)",
+   "unit": "V",
+   "kind": "limit",
+   "max": 0.3,
+   "src": "USB3320 T4-5 VFSOL"
+  },
+  "usb.rpu.idle": {
+   "desc": "pull-up resistor, bus idle",
+   "unit": "kohm",
+   "kind": "limit",
+   "min": 0.9,
+   "max": 1.575,
+   "src": "USB3320 T4-5 RPU (27 % ECN)"
+  },
+  "usb.rpu.rx": {
+   "desc": "pull-up resistor, device receiving",
+   "unit": "kohm",
+   "kind": "limit",
+   "min": 1.425,
+   "max": 3.09,
+   "src": "USB3320 T4-5 RPU (27 % ECN)"
+  },
+  "usb.rpd": {
+   "desc": "pull-down resistor",
+   "unit": "kohm",
+   "kind": "limit",
+   "min": 14.25,
+   "max": 20.0,
+   "src": "USB3320 T4-5 RPD (27 % ECN)"
+  },
+  "usb.hs.rate_ppm": {
+   "desc": "HS data rate against 480 Mb/s",
+   "unit": "ppm",
+   "kind": "limit",
+   "min": -500,
+   "max": 500,
+   "src": "USB 2.0 7.1.11"
+  },
+  "usb.fs.rate_ppm": {
+   "desc": "FS data rate against 12 Mb/s",
+   "unit": "ppm",
+   "kind": "limit",
+   "min": -2500,
+   "max": 2500,
+   "src": "USB 2.0 7.1.11"
+  },
+  "usb.ls.rate_ppm": {
+   "desc": "LS data rate against 1.5 Mb/s",
+   "unit": "ppm",
+   "kind": "limit",
+   "min": -15000,
+   "max": 15000,
+   "src": "USB 2.0 7.1.11"
+  },
+  "link.read.errors": {
+   "desc": "errors in the 1000-read link check",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "SOFTWARE_PLAN.md C7"
+  },
+  "link.dump.errors": {
+   "desc": "words differing between two dumps of the same capture",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "SOFTWARE_PLAN.md 4.2.5"
+  },
+  "link.read.rtt": {
+   "desc": "round trip of one read",
+   "unit": "ms",
+   "kind": "info",
+   "src": "SOFTWARE_PLAN.md C7"
+  },
+  "tx.unpowered.r_rail": {
+   "desc": "3P3V / VADJ to GND, unpowered",
+   "unit": "ohm",
+   "kind": "limit",
+   "min": 100,
+   "src": "tx_board.md 10.1"
+  },
+  "tx.supply.i_3p3v": {
+   "desc": "3P3V current of the TX block",
+   "unit": "A",
+   "kind": "info",
+   "typ": 0.15,
+   "src": "tx_board.md 10.2"
+  },
+  "tx.bias.v_rs": {
+   "desc": "V(+3V3A) - V(ET) at V_CTL = 0.600 V (18.9 mA in Rs)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 281.2,
+   "max": 286.8,
+   "typ": 284,
+   "src": "tx_board.md 10.4 (+-1 %)"
+  },
+  "tx.bias.v_ctl_table": {
+   "desc": "V_CTL against the code table 1200 + 30 x (TX_AMP - 8), worst step",
+   "unit": "%",
+   "kind": "limit",
+   "min": -1.25,
+   "max": 1.25,
+   "src": "tx_board.md 10.4 (2.5 % per step); window: half a step (software plan)"
+  },
+  "tx.bias.v_ctl_nom": {
+   "desc": "V_CTL at TX_AMP = 8",
+   "unit": "V",
+   "kind": "info",
+   "typ": 0.6,
+   "src": "tx_board.md 10.4"
+  },
+  "tx.hs.drv_dis": {
+   "desc": "line level with drv_dis = 1 (each wire)",
+   "unit": "mV",
+   "kind": "limit",
+   "min": -10,
+   "max": 10,
+   "src": "tx_board.md 10.5"
+  },
+  "tx.chirp.dm": {
+   "desc": "chirp K level on DM against a host",
+   "unit": "mV",
+   "kind": "info",
+   "typ": 800,
+   "src": "tx_board.md 10.7"
+  },
+  "tx.fsls.vcrs": {
+   "desc": "FS / LS crossover; outside the expected window: D10 trim",
+   "unit": "V",
+   "kind": "limit",
+   "min": 1.3,
+   "max": 2.0,
+   "exp_min": 1.45,
+   "exp_max": 1.85,
+   "src": "tx_board.md 10.8, USB3320 T4-6 VCRS"
+  },
+  "tx.term.dp_pullup": {
+   "desc": "DP with DP_PULLUP_EN, open circuit",
+   "unit": "V",
+   "kind": "info",
+   "typ": 3.3,
+   "src": "tx_board.md 10.9"
+  },
+  "rx.unpowered.r_rail": {
+   "desc": "3P3V / VADJ to GND, unpowered",
+   "unit": "ohm",
+   "kind": "limit",
+   "min": 100,
+   "src": "rx_board.md 10.1"
+  },
+  "rx.supply.i_3p3v": {
+   "desc": "3P3V current of the RX block",
+   "unit": "A",
+   "kind": "info",
+   "typ": 0.1,
+   "src": "rx_board.md 10.2"
+  },
+  "rx.bias.v_eth": {
+   "desc": "V_ETH",
+   "unit": "V",
+   "kind": "info",
+   "typ": 1.18,
+   "src": "rx_board.md 10.2"
+  },
+  "rx.bias.ep_em": {
+   "desc": "EP / EM, line idle",
+   "unit": "V",
+   "kind": "info",
+   "typ": 0.75,
+   "src": "rx_board.md 10.2"
+  },
+  "rx.dac.v_sq_reset": {
+   "desc": "V_SQ at J7 after reset",
+   "unit": "V",
+   "kind": "info",
+   "typ": 1.32,
+   "src": "rx_board.md 10.3"
+  },
+  "rx.dac.v_disc_reset": {
+   "desc": "V_DISC at J7 after reset",
+   "unit": "V",
+   "kind": "info",
+   "typ": 1.21,
+   "src": "rx_board.md 10.3"
+  },
+  "rx.squelch.trip": {
+   "desc": "calibrated squelch trip",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 100,
+   "max": 150,
+   "exp_min": 115,
+   "exp_max": 135,
+   "typ": 125,
+   "src": "rx_board.md 10.4, USB3320 T4-5 VHSSQ; expected window: target +-10 mV (software plan)"
+  },
+  "rx.disc.trip": {
+   "desc": "calibrated disconnect trip",
+   "unit": "mV",
+   "kind": "limit",
+   "min": 525,
+   "max": 625,
+   "exp_min": 558,
+   "exp_max": 592,
+   "typ": 575,
+   "src": "rx_board.md 10.5 and 2 (trip 558-576 mV over corners), AFE/doc/receiver.md"
+  },
+  "rx.capture.crc_errors": {
+   "desc": "decoded packets with a CRC error",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "rx_board.md 10.6"
+  },
+  "pll.rail.v5a": {
+   "desc": "+5V_A",
+   "unit": "V",
+   "kind": "info",
+   "typ": 5.02,
+   "src": "pll_board.md 10.1"
+  },
+  "pll.rail.vp": {
+   "desc": "VP (ADF4002)",
+   "unit": "V",
+   "kind": "info",
+   "typ": 4.5,
+   "src": "pll_board.md 10.1"
+  },
+  "pll.vco.v480": {
+   "desc": "VTUNE at 480 MHz (open loop); outside the hard window: adjust C_P",
+   "unit": "V",
+   "kind": "limit",
+   "min": 2.5,
+   "max": 3.6,
+   "exp_min": 2.6,
+   "exp_max": 3.5,
+   "src": "pll_board.md 10.3"
+  },
+  "pll.vco.kvco": {
+   "desc": "VCO gain at 480 MHz",
+   "unit": "MHz/V",
+   "kind": "info",
+   "typ": 20,
+   "src": "pll_board.md 10.3"
+  },
+  "pll.lock.fcnt_24m": {
+   "desc": "FCNT locked, 24 MHz reference",
+   "unit": "count",
+   "kind": "limit",
+   "min": 40959,
+   "max": 40961,
+   "typ": 40960,
+   "src": "pll_board.md 10.4"
+  },
+  "pll.lock.vtune_24m": {
+   "desc": "VTUNE locked, 24 MHz reference",
+   "unit": "V",
+   "kind": "info",
+   "typ": 3.2,
+   "src": "pll_board.md 10.4"
+  },
+  "pll.lock.t_lock": {
+   "desc": "T_LOCK (PLL_EN to usb_pll_lock_det lock)",
+   "unit": "us",
+   "kind": "limit",
+   "min": 50,
+   "max": 100,
+   "typ": 64,
+   "src": "pll_board.md 10.4 (FPGA testbench 62-65 us)"
+  },
+  "pll.lock.fcnt_19m2": {
+   "desc": "FCNT locked, 19.2 MHz reference",
+   "unit": "count",
+   "kind": "limit",
+   "min": 51199,
+   "max": 51201,
+   "typ": 51200,
+   "src": "pll_board.md 10.5"
+  },
+  "pll.ref26.f_vco": {
+   "desc": "VCO with 26 MHz and REFSEL 10 without REAL26 (no lock expected)",
+   "unit": "MHz",
+   "kind": "limit",
+   "min": 500,
+   "max": 520,
+   "exp_min": 505,
+   "exp_max": 512,
+   "src": "pll_board.md 10.6; hard window: software plan"
+  },
+  "pll.spur.ref": {
+   "desc": "reference spurs at +-24 MHz",
+   "unit": "dBc",
+   "kind": "limit",
+   "max": -75,
+   "src": "pll_board.md 10.7"
+  },
+  "pll.pn.100k": {
+   "desc": "in-band phase noise at 100 kHz offset (480 MHz)",
+   "unit": "dBc/Hz",
+   "kind": "info",
+   "typ": -120,
+   "src": "pll_board.md 10.7"
+  },
+  "pll.phase.ph_err": {
+   "desc": "PH_ERR after the PLL_EN cycles",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "pll_board.md 10.8"
+  },
+  "cdr.rail.v5a": {
+   "desc": "+5V_A",
+   "unit": "V",
+   "kind": "info",
+   "typ": 5.02,
+   "src": "cdr_board.md 10.1"
+  },
+  "cdr.supply.i_ecl": {
+   "desc": "ECL current",
+   "unit": "A",
+   "kind": "info",
+   "typ": 0.45,
+   "src": "cdr_board.md 10.1"
+  },
+  "cdr.coarse.v480": {
+   "desc": "coarse voltage at 480 MHz (CSRC = DAC_B); outside: change C_P",
+   "unit": "V",
+   "kind": "limit",
+   "min": 2.4,
+   "max": 3.7,
+   "typ": 3.1,
+   "src": "cdr_board.md 10.3"
+  },
+  "cdr.coarse.slope": {
+   "desc": "coarse tuning slope",
+   "unit": "MHz/V",
+   "kind": "info",
+   "typ": 14,
+   "src": "cdr_board.md 10.3"
+  },
+  "cdr.va.slope": {
+   "desc": "V_A tuning slope",
+   "unit": "MHz/V",
+   "kind": "info",
+   "typ": -20,
+   "src": "cdr_board.md 10.3"
+  },
+  "cdr.cal.ppm": {
+   "desc": "free-running CLK_RX after the V_A calibration",
+   "unit": "ppm",
+   "kind": "limit",
+   "min": -200,
+   "max": 200,
+   "src": "cdr_board.md 10.4"
+  },
+  "cdr.packets.missing": {
+   "desc": "TXPKT - RXOK in the packet lock test",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "cdr_board.md 10.5"
+  },
+  "cdr.packets.sync_lost": {
+   "desc": "largest number of SYNC bits lost",
+   "unit": "bit",
+   "kind": "limit",
+   "max": 8,
+   "typ": 7,
+   "src": "cdr_board.md 10.5 (simulated <= 7)"
+  },
+  "cdr.ber.errors": {
+   "desc": "PRBS7 errors in >= 60 s (BER < 5e-11 at 95 %)",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "cdr_board.md 10.6"
+  },
+  "cable.bit_errors": {
+   "desc": "bit errors of the decoded packets at the far board",
+   "unit": "bit",
+   "kind": "limit",
+   "max": 0,
+   "src": "software plan 3.8 Y1"
+  },
+  "cable.loss_db": {
+   "desc": "HS amplitude loss of the cable, from the far-end squelch trip",
+   "unit": "dB",
+   "kind": "info",
+   "src": "software plan 3.8 Y3"
+  },
+  "cable.term_mismatch": {
+   "desc": "termination combinations whose SQ / DC counts differ from the expected trips",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "software plan 3.8 Y4"
+  },
+  "cable.line_state_errors": {
+   "desc": "FS / LS line states read by the host board that differ from the expected",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "software plan 3.8 Y5"
+  },
+  "cable.attach_ms": {
+   "desc": "pull-up write on the device board to J seen by the host board (PC side, incl. UART)",
+   "unit": "ms",
+   "kind": "info",
+   "src": "software plan 3.8 Y5"
+  },
+  "cable.chirp_k_us": {
+   "desc": "device chirp K seen by the host board (lower bound: the capture buffer)",
+   "unit": "us",
+   "kind": "info",
+   "src": "software plan 3.8 Y7"
+  }
+ }
+}

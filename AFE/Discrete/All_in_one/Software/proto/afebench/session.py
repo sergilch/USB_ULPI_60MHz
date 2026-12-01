@@ -148,6 +148,73 @@ class ScriptOperator(Operator):
         self.log.append(("info", text))
 
 
+class RecordingOperator(Operator):
+    """wraps an operator and records its answers as transcript "o" events
+    (RecordingTransport.note), so a replay can answer the same (ReplayOperator)"""
+
+    def __init__(self, inner, rec):
+        self.inner, self.rec = inner, rec
+        self.interactive = inner.interactive
+
+    def ask_switch(self, session, block):
+        self.inner.ask_switch(session, block)
+        self.rec.note("switch", block)
+
+    def measure(self, key, prompt, unit, role=None):
+        v = self.inner.measure(key, prompt, unit, role)
+        self.rec.note("measure", [key, v])
+        return v
+
+    def confirm(self, text):
+        ok = self.inner.confirm(text)
+        self.rec.note("confirm", [text, bool(ok)])
+        return ok
+
+    def info(self, text):
+        self.inner.info(text)
+
+
+class ReplayOperator(Operator):
+    """answers from the "o" events of a transcript (ReplayTransport.answers)"""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.pos = 0
+
+    def _next(self, kind, what):
+        from .transport import ReplayMismatch
+        if self.pos >= len(self.answers):
+            raise ReplayMismatch("operator answers ended, %s %s expected" % (kind, what))
+        e = self.answers[self.pos]
+        if e[1] != kind:
+            raise ReplayMismatch("operator answer %d: %s, now %s %s" % (self.pos, e, kind, what))
+        self.pos += 1
+        return e[2]
+
+    def ask_switch(self, session, block):
+        from .transport import ReplayMismatch
+        if self._next("switch", block) != block:
+            raise ReplayMismatch("switch to %s, recorded otherwise" % block)
+
+    def measure(self, key, prompt, unit, role=None):
+        from .transport import ReplayMismatch
+        k, v = self._next("measure", key)
+        if k != key:
+            raise ReplayMismatch("reading %s, recorded %s" % (key, k))
+        return v
+
+    def confirm(self, text):
+        from .transport import ReplayMismatch
+        t, ok = self._next("confirm", text)
+        if t != text:
+            raise ReplayMismatch("confirm %r, recorded %r" % (text, t))
+        return ok
+
+    @property
+    def done(self):
+        return self.pos == len(self.answers)
+
+
 # ====================================================================== session
 class Session:
     def __init__(self, link, operator=None, serial="A", role="A", outdir="results", caldir=None,

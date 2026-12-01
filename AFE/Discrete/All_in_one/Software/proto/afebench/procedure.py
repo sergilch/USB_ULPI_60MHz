@@ -97,6 +97,7 @@ ACTIONS = {
     "rx_en_off": _rx_en_off,
     "tx_line_check": _tx_line_check,
     "tx_preset": sweeps.tx_preset,
+    "tx_dac": sweeps.tx_dac,
     "tx_amp_steps": sweeps.tx_amp_steps,
     "rx_counter_rates": sweeps.rx_counter_rates,
     "squelch_sweep": sweeps.squelch_sweep,

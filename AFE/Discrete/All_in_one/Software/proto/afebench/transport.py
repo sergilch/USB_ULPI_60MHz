@@ -220,7 +220,13 @@ class TcpTransport(Transport):
 
 # ---------------------------------------------------------------- record / replay
 class RecordingTransport(Transport):
-    """Pass-through that records every write / read / flush / sleep as a transcript."""
+    """Pass-through that records every write / read / flush / sleep as a transcript.
+
+    Transcript version 2 (shared with the C++ core, shared/golden/):
+        ["w", hex, t]  ["r", n, hex, t]  ["f", t]  ["s", dt]  ["o", kind, answer]
+    t = the clock after the event, so a replay follows the recorded time (polling
+    loops that end on a timeout take the same number of turns); "o" = an operator
+    answer (confirm, reading), for replaying a session with manual steps."""
 
     def __init__(self, inner):
         self.inner = inner
@@ -230,24 +236,33 @@ class RecordingTransport(Transport):
         self.events = []
 
     def write(self, data):
-        self.events.append(["w", bytes(data).hex()])
+        ev = ["w", bytes(data).hex()]
+        self.events.append(ev)
         self.inner.write(data)
+        ev.append(self.inner.clock.now())
 
     def read(self, n, timeout):
         got = self.inner.read(n, timeout)
-        self.events.append(["r", n, got.hex()])
+        self.events.append(["r", n, got.hex(), self.inner.clock.now()])
         return got
 
     def flush_input(self):
-        self.events.append(["f"])
         self.inner.flush_input()
+        self.events.append(["f", self.inner.clock.now()])
+
+    def note(self, kind, answer):
+        """an operator answer, replayed by ReplayOperator"""
+        self.events.append(["o", kind, answer])
 
     def close(self):
         self.inner.close()
 
     def save(self, path, meta=None):
         with open(path, "w") as f:
-            json.dump({"version": 1, "meta": meta or {}, "baud": self.baud, "events": self.events}, f, indent=0)
+            json.dump(self.transcript(meta), f, indent=0)
+
+    def transcript(self, meta=None):
+        return {"version": 2, "meta": meta or {}, "baud": self.baud, "events": self.events}
 
 
 class _RecordingClock:
@@ -269,17 +284,21 @@ class ReplayMismatch(AssertionError):
 
 class ReplayTransport(Transport):
     """Plays a recorded transcript: each write must equal the recorded one, each read
-    returns the recorded bytes.  Sleeps are free (virtual clock)."""
+    returns the recorded bytes.  Sleeps are free (virtual clock); version 2 events
+    carry the recorded time, which the clock follows.  Operator answers ("o") are
+    kept in self.answers for ReplayOperator."""
 
-    def __init__(self, transcript):
+    def __init__(self, transcript, clock=None):
+        """clock: shared by the two boards of a bench replay (one virtual time)"""
         if isinstance(transcript, str):
             with open(transcript) as f:
                 transcript = json.load(f)
         self.baud = transcript.get("baud", 921600)
-        self.events = [e for e in transcript["events"] if e[0] != "s"]
+        self.events = [e for e in transcript["events"] if e[0] not in ("s", "o")]
+        self.answers = [e for e in transcript["events"] if e[0] == "o"]
         self.pos = 0
         self.name = "replay"
-        self.clock = VirtualClock()
+        self.clock = clock or VirtualClock()
 
     def _next(self, kind):
         if self.pos >= len(self.events):
@@ -290,19 +309,25 @@ class ReplayTransport(Transport):
         self.pos += 1
         return e
 
+    def _sync(self, e, i):
+        if len(e) > i:
+            self.clock.advance_to(e[i])
+
     def write(self, data):
         e = self._next("w")
         if e[1] != bytes(data).hex():
             raise ReplayMismatch("event %d: wrote %s, transcript has %s" % (self.pos - 1, bytes(data).hex(), e[1]))
+        self._sync(e, 2)
 
     def read(self, n, timeout):
         e = self._next("r")
         if e[1] != n:
             raise ReplayMismatch("event %d: read %d bytes, transcript read %d" % (self.pos - 1, n, e[1]))
+        self._sync(e, 3)
         return bytes.fromhex(e[2])
 
     def flush_input(self):
-        self._next("f")
+        self._sync(self._next("f"), 1)
 
     @property
     def done(self):

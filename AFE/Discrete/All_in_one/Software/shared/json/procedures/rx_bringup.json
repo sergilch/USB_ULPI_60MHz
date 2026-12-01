@@ -1,0 +1,90 @@
+{
+ "generated_from": "procedures/rx_bringup.yaml",
+ "id": "rx_bringup",
+ "title": "RX bring-up (X11)",
+ "src": "Receiver/doc/rx_board.md 10, steps 2-8",
+ "block": "RX",
+ "steps": [
+  {
+   "id": "power",
+   "title": "rails and bias",
+   "kind": "manual",
+   "measure": [
+    {
+     "key": "rx.bias.v_eth",
+     "prompt": "V_ETH",
+     "unit": "V"
+    },
+    {
+     "key": "rx.bias.ep_em",
+     "prompt": "EP / EM with the line idle",
+     "unit": "V"
+    }
+   ]
+  },
+  {
+   "id": "id_lock",
+   "title": "ID, MMCM lock, IDELAY ready",
+   "kind": "auto",
+   "expect": {
+    "block": "RX",
+    "reg": "STATUS",
+    "fields": {
+     "MMCM_LOCKED": 1,
+     "IDELAY_RDY": 1
+    }
+   }
+  },
+  {
+   "id": "dac_defaults",
+   "title": "DAC defaults (V_SQ 1320, V_DISC 1210)",
+   "kind": "manual",
+   "action": "reset_check",
+   "args": {
+    "names": [
+     "RX"
+    ]
+   },
+   "measure": [
+    {
+     "key": "rx.dac.v_sq_reset",
+     "prompt": "V_SQ at J7",
+     "unit": "V"
+    },
+    {
+     "key": "rx.dac.v_disc_reset",
+     "prompt": "V_DISC at J7",
+     "unit": "V"
+    }
+   ]
+  },
+  {
+   "id": "squelch_disc_cal",
+   "title": "squelch and disconnect calibration (X-2)",
+   "kind": "auto",
+   "text": "The board's own TX drives the line: low amplitudes through the TX DAC override, about 800 mV with one termination for the disconnect trip.",
+   "confirm": "Remove R134 / R135 and unplug the USB-C cable (no far-end termination)",
+   "action": "squelch_matrix",
+   "args": {
+    "apply": true
+   }
+  },
+  {
+   "id": "capture",
+   "title": "capture, decode, TAP_S (X-1)",
+   "kind": "auto",
+   "action": "loopback",
+   "args": {
+    "amps": [
+     8
+    ]
+   }
+  },
+  {
+   "id": "rx_en_off",
+   "title": "RX_EN = 0: SQUELCH_A = 1, DISC_A = 0, counters stop",
+   "kind": "auto",
+   "action": "rx_en_off"
+  }
+ ]
+}

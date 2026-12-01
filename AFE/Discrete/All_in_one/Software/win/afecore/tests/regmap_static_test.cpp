@@ -1,7 +1,7 @@
 // regmap_static_test.cpp - compile-time checks of the generated regmap_gen.hpp
 // (and a tiny run-time walk).  Linux:   g++ -std=c++20 -Wall -Wextra -Werror -I../include
 // regmap_static_test.cpp -o regmap_static_test && ./regmap_static_test
-// Windows: part of the GoogleTest project from phase S4; until then cl /std:c++20 /W4 /WX.
+// Also compiled into afecore_tests (win/tests, S4) with AFE_REGMAP_STATIC_NO_MAIN: the static_asserts only.
 #include "afe/regmap_gen.hpp"
 
 #include <cstdio>
@@ -36,6 +36,7 @@ constexpr const rm::Register* tx_dac = rm::find_register(*rm::find_block('T'), "
 static_assert(tx_dac->commit == rm::Commit::EachByte && tx_dac->fields[0].get(0x8123) == 0x123);
 static_assert(rm::find_block('X') == nullptr);
 
+#ifndef AFE_REGMAP_STATIC_NO_MAIN
 int main() {
     int regs = 0, fields = 0;
     for (const auto& b : rm::blocks) {
@@ -52,3 +53,4 @@ int main() {
                 int(sizeof rm::blocks / sizeof rm::blocks[0]), regs, fields);
     return 0;
 }
+#endif

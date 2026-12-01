@@ -1,6 +1,6 @@
 # AFE Test Bench: PC software for the all-in-one discrete AFE board
 
-Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Windows 3.11-style skin, EN / RU) for testing one or two all-in-one AFE boards on ZedBoards over CH340 COM ports. It is prototyped in Python first. The full plan, functions and phases are in [`SOFTWARE_PLAN.md`](SOFTWARE_PLAN.md).
+Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot with a Windows 3.11-style skin and a modern skin, EN / RU) for testing one or two all-in-one AFE boards on ZedBoards over CH340 COM ports. It is prototyped in Python first. The full plan, functions and phases are in [`SOFTWARE_PLAN.md`](SOFTWARE_PLAN.md).
 
 ## Status
 
@@ -11,7 +11,9 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | S2 functions, cross-block tests, procedures, results | **done**: every section-3 function runs from the CLI against the emulator; the full board procedure passes there; 110 prototype tests |
 | FW-6 `uart_rxd` pull-up | XDC done (`../fpga/gen_xdc.py`); takes effect with the next bitstream |
 | S2b two boards on a cable | **done**: TX interlock, port roles by USB location, cable model, Y1–Y9 against two emulated boards; 127 prototype tests |
-| S3 bring-up… | open |
+| S3 bring-up on the real boards | open (waits for the boards) |
+| S4 C++ core `afecore` | **done**: full port; 41 GoogleTest tests; byte-exact parity with the prototype on 12 golden scenarios (replay and C++ emulator), including procedures and two boards |
+| S5 C++ UI `afeui` | **done** (Linux-verified part): MDI application with the Windows 3.11 and modern skins, all section 3.1–3.7 functions (D10 newly added to the core: 42 core tests); skin review = 10 reference screenshots compared pixel-exact by `run_checks.sh`; threaded worker tests (also clean under ASan / UBSan / TSan). The Win32 / Direct3D 11 program `afebench.exe` is written but not yet compiled (no Windows toolchain here) |
 
 ## Layout
 
@@ -40,8 +42,21 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui with a Wind
 | `proto/afebench/cable.py` | Cable tests Y1–Y8 and the two-board report Y9 |
 | `shared/procedures/` | Step lists of the bring-up procedures (T9, X11, P10, D11, board X-5) |
 | `shared/limits/aio_limits.yaml` | Test limits with sources (board docs §10, USB3320 datasheet tables) |
+| `shared/json/`, `shared/gen_json.py` | JSON copies of the limits and procedures for the C++ core (`--check`: out of date?) |
+| `shared/golden/`, `proto/make_golden.py`, `proto/afebench/golden.py` | Golden scenarios (ops, transcripts, results) recorded by the prototype for the C++ parity tests |
+| `win/CMakeLists.txt` | C++ build (CMake; VS 2022 opens it directly) |
+| `win/afecore/` | C++ core: json, regmap, transport (serial, TCP, emulator, record / replay), protocol, blocks, usb, rxdecode, emulator, results, session, functions, procedure, bench (cable tests) |
+| `win/tests/` | GoogleTest: unit tests and the golden parity tests (replay + C++ emulator) |
 | `win/afecore/include/afe/regmap_gen.hpp` | Generated C++ register map |
 | `win/afecore/tests/regmap_static_test.cpp` | Compile-time checks of the generated header |
+| `win/third_party/` | Dear ImGui 1.91.9, ImPlot, FreeType 2.13.3, stb_image_write: fetched by CMake at pinned SHA256s; `LICENSES.md` (copied next to `afebench.exe`) |
+| `win/afeui/src/app/` | `App` (frame, menus, status bar, dialogs: connect C1 / C2 / C10 / C11, profiles C8, function parameters, operator prompts C4 / [M], About), `BoardWorker` (one thread per board: job queue, polling, shadows C5, reconnect C2, log C9, integrity C12), shared block-view helpers |
+| `win/afeui/src/ui/` | Windows: TX / RX / PLL / CDR blocks, packet editor (T2), register console (R1–R5), session log (C9), status dashboard (C6 / C7 / C11 identify / C12), capture viewer (X5–X7, X12), results with plots, the Main / Procedures groups and the function list |
+| `win/afeui/src/skin/` | The two skins: palette, fonts, 3.11 widgets (bevel buttons, cross checkboxes, group boxes, lamps), MDI chrome, dialogs, pixel icons |
+| `win/afeui/src/platform/` | `main_win32.cpp` (`afebench.exe`: Win32 + D3D11, DPI, native file dialogs, `%APPDATA%` settings), `main_shots.cpp` (`afeui_shots`: headless scripted scenes), `softraster.*` (CPU rasterizer + PNG I/O for the shots) |
+| `win/afeui/shots/` | Reference screenshots of the skin review (`afeui_shots --update win/afeui/shots` after a deliberate UI change; look at them first) |
+| `win/afeui/tests/` | GoogleTest: the board worker in threaded mode (connect, poll, job order, errors, cancel, shutdown) |
+| `shared/fonts/` | Noto Sans Regular / Bold, Noto Sans Mono (SIL OFL 1.1, `OFL.txt`) |
 
 ## Commands
 
@@ -51,7 +66,18 @@ cd regmap && python3 check_regmap.py   # YAML vs RTL (all blocks; or: CDR PLL; -
 cd regmap && python3 gen_regmap.py     # regenerate after a YAML change (commit the outputs)
 cd regmap && python3 -m unittest -v test_regmap
 cd proto  && python3 -m unittest discover -s tests -t .
+cd proto  && python3 make_golden.py     # re-record the golden data after a deliberate prototype / emulator change
+python3 shared/gen_json.py              # regenerate shared/json/ after editing limits or procedures
+cmake -S win -B build/win && cmake --build build/win -j2 && build/win/tests/afecore_tests
+cmake -S win -B build/win-san -DAFE_SANITIZE=ON -DCMAKE_BUILD_TYPE=Debug   # ASan / UBSan (+ ImGui asserts)
+build/win/afeui/afeui_tests                                     # threaded board worker
+build/win/afeui/afeui_shots --out build/shots --compare win/afeui/shots   # skin review: SHOTS OK / SHOTS DIFFER
+build/win/afeui/afeui_shots --out build/shots --scene pll_311   # one scene, PNG in build/shots
+build/win/afeui/afeui_shots --out build/shots --update win/afeui/shots    # accept new reference shots
+cmake -S win -B build/win -DAFE_BUILD_UI=OFF                    # core only (no downloads)
 ```
+
+Windows (Visual Studio 2022): open `win/` as a CMake folder, or `cmake -S win -B build\win -G "Visual Studio 17 2022"` and build `afebench`. The build copies `shared\fonts`, `shared\json` and `LICENSES.md` next to `afebench.exe`; that folder runs on its own (it sets `AFE_SOFTWARE_DIR` to itself). Settings and the board map are stored in `%APPDATA%\AFE Test Bench`, results in `Documents\AFE Test Bench\results`.
 
 CLI (PORT = `COM7`, `/dev/ttyUSB0`, `tcp:HOST:PORT` or `emu[:SW]` for the built-in emulator):
 

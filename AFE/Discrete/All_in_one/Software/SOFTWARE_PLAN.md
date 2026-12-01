@@ -397,16 +397,20 @@ Software/
     lang/en.json ru.json …    UI and procedure texts
     limits/aio_limits.yaml    test limits with sources [S0, done]
     procedures/*.yaml         step lists of the guided procedures (T9, X11, P10, D11, X-5) [S2, done]
-    golden/                   recorded transcripts and captures for C++ parity tests
-  win/                        Visual Studio 2022 solution (S4–S7)
-    AfeBench.sln
-    afecore/                  static library: transport, protocol, session, blocks, procedures, emulator
+    json/                     JSON copies of limits/ and procedures/ for the C++ core (gen_json.py) [S4, done]
+    golden/                   golden scenarios: ops, transcripts, results for the C++ parity tests [S4, done]
+  shared/fonts/               Noto Sans Regular / Bold, Noto Sans Mono + OFL.txt [S5, done]
+  win/                        C++ (S4–S7); CMake (VS 2022 opens it directly; no .sln)
+    CMakeLists.txt
+    afecore/                  static library: transport, protocol, session, blocks, procedures, emulator [S4, done]
     afescope/                 static library: scope drivers (SCPI over socket / VISA), eye, mask, edge measurements
-    afeui/                    application: windows, skin, plots
-    skin311/                  Win 3.11 theme: colours, metrics, custom widgets, fonts
-    tests/                    GoogleTest: unit, emulator integration, transcript replay
-    installer/                WiX or Inno Setup script
-    vcpkg.json                dependencies
+    afeui/                    application [S5, done]: src/app (App, BoardWorker), src/ui (windows), src/skin
+                              (both skins: theme, widgets, MDI chrome, icons), src/platform (afebench.exe Win32 +
+                              D3D11, afeui_shots headless + software rasterizer); shots/ (reference screenshots);
+                              tests/ (threaded worker)
+    third_party/              CMake FetchContent of Dear ImGui, ImPlot, FreeType, stb (SHA256-pinned); LICENSES.md [S5]
+    tests/                    GoogleTest: unit, golden replay + C++ emulator parity [S4, done]
+    installer/                Inno Setup script [S7]
 ```
 
 The existing scripts `../../{Receiver,PLL,CDR}/host/*.py` stay unchanged, because the board docs refer to them. The prototype imports `rx_decode.py` from its location instead of keeping a second copy.
@@ -449,7 +453,7 @@ The existing scripts `../../{Receiver,PLL,CDR}/host/*.py` stay unchanged, becaus
 
 ### 6.1 Technology (decided)
 
-**Dear ImGui + ImPlot** on the Win32 + Direct3D 11 backend, built in Visual Studio 2022 with vcpkg.
+**Dear ImGui + ImPlot** on the Win32 + Direct3D 11 backend, built in Visual Studio 2022. (S5: the four libraries are fetched by CMake FetchContent at SHA256-pinned versions instead of vcpkg, so the same CMake tree builds on Windows and in the Linux checks without a package manager.)
 
 Reasons:
 - The look is completely under the program's control. The 3.11 skin is a theme module (colours, metrics, fonts) plus a few custom widgets, not a fight with native controls.
@@ -487,6 +491,8 @@ Accepted drawback of ImGui: weaker screen-reader and IME support. That is accept
 - **Skin choice:** the skin is chosen under Options → Skin (Windows 3.11 / modern), stored in the user settings, and can be changed while the program runs.
 
 **Assets and licensing:** no Microsoft fonts, icons or bitmaps are copied. The program uses its own icons in the 16-colour style. For the font, it uses a freely licensed bitmap font with Latin and Cyrillic, or one drawn for the project, checked for licence before S5. Noto Sans (OFL) is the fallback for scripts the bitmap font lacks.
+
+S5 decision: no bitmap font was needed. The 3.11 skin renders **Noto Sans Bold** (SIL OFL 1.1, Latin + Cyrillic) through FreeType with monochrome, hinted rasterization at 13 px × scale plus 1 px extra advance, which gives the crisp one-bit look of the System font; the modern skin uses Noto Sans Regular, and both use Noto Sans Mono for tables and the terminal. The fonts ship in `shared/fonts` with `OFL.txt`; the library licences are in `win/third_party/LICENSES.md` and the About box (FreeType credit line as the FTL requires). The WinHelp-style help viewer belongs to S6 (help pages).
 
 ### 6.3 Main screen (sketch)
 
@@ -580,8 +586,8 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | S2 | Python: sweeps and statistics (T8, X4–X10, P5–P9, D5–D9), guided-switch cross-block tests (X-1…X-4), CSV / JSON results | Every function of section 3 can be run from the CLI against the emulator; **ready for the PCB arrival** | 2 pw | **done** (2026-11-30): see 11.1; 110 prototype tests; the full board procedure (X-5, 40 steps) passes on the emulator and fails the right steps on emulated bad boards |
 | S2b | Python: two-board session (roles, identify, location paths, TX interlock), cable model in the emulator, Y1–Y9 | Y1–Y9 run against two emulated boards; interlock prevents two talkers | 1.5 pw | **done** (2026-11-30): see 11.2; 127 prototype tests; Y1–Y8 pass in both directions on two emulated boards, the emulator records no second talker, and the same starts without the interlock are flagged |
 | S3 | **Bring-up on the real boards** with the Python tool: CH340 link check (C7, verified dump), board A and B each through the board docs §10, then the Y tests over the cable; record golden transcripts and captures; correct the emulator with measured behaviour | Board docs §10 executed on both boards; dump error rate known; feedback on hardware issues; golden data committed | 2–3 pw (depends on the boards) | open |
-| S4 | C++ core (`afecore`): port, GoogleTest, parity with the golden data | Parity tests green; emulator in C++ | 3 pw | open |
-| S5 | C++ UI: main window, block windows, console, plots, capture viewer, Win 3.11 skin + modern skin, font licensing | All of section 3.1–3.7 usable in the GUI; skin review against a reference screenshot set | 4 pw | open |
+| S4 | C++ core (`afecore`): port, GoogleTest, parity with the golden data | Parity tests green; emulator in C++ | 3 pw | **done** (2026-12-01): see 11.3; 41 GoogleTest tests (12 golden files: replay + C++ emulator, byte-exact); also clean under ASan / UBSan. The golden data come from the emulator until S3 records real boards |
+| S5 | C++ UI: main window, block windows, console, plots, capture viewer, Win 3.11 skin + modern skin, font licensing | All of section 3.1–3.7 usable in the GUI; skin review against a reference screenshot set | 4 pw | **done on Linux** (2026-12-01): see 11.4; every 3.1–3.7 function reachable in the GUI (D10 added to the core); 10 reference shots compared pixel-exact in `run_checks.sh`; threaded worker tests clean under ASan / UBSan / TSan. **Open:** the Win32 / D3D11 program and the MSVC build were not compiled here (no Windows toolchain) |
 | S6 | Localization (EN, RU), procedure runner GUI, reports (HTML), calibration DB, help pages | `check_lang.py` clean; complete report of one board in both languages | 2 pw | open |
 | S7 | Hardware validation of the GUI, installer (per-user, no admin rights; optionally signed), user guide | Release 1.0 tag; every procedure run on one real board | 1–2 pw | open |
 | S8 | Oscilloscope module: E1, E3–E9 in Python first (synthetic waveforms, SPICE results), then in C++ (`afescope`); E2 driver for the chosen scope once it is available | Mask test and edge measurements agree with synthetic waveforms of known parameters; one live HS eye of board A and board B in the report | 3 pw (+0.5 pw per scope family) | open |
@@ -631,6 +637,59 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 - **Findings for S3** (risks SR18, SR19):
   - The FS decoder assumes RX_OUT reads the EOP's SE0 as K: a differential comparator at 0 V.
   - Y7 sees at most the 68 µs buffer of the 1 ms chirp. Its duration is a lower bound, and the level is a scope reading.
+
+### 11.3 S4 result
+
+- **Build:** CMake (C++20, `-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Werror`; MSVC `/W4 /WX`). VS 2022 opens `win/CMakeLists.txt` directly, so there is no `.sln`. GoogleTest comes from the system or from FetchContent. `run_checks.sh` builds the core and runs the tests (`build/win`). `-DAFE_SANITIZE=ON` builds with ASan / UBSan.
+- **`afecore`** ports every prototype layer, in the order of section 9:
+  - `json` (ordered, Python-compatible float output);
+  - `regmap` (over the generated header);
+  - `transport` (serial Win32 / POSIX, TCP, emulator, record / replay with a shared clock);
+  - `protocol`;
+  - `blocks`;
+  - `usb` and `rxdecode` (HS + FS / LS);
+  - `emulator` (board, line, cable, capture builder, truth table), with `pyrandom`, a bit-exact CPython `random`;
+  - `results` (limits, Result, calibration DB);
+  - `session` (console / emulator / script / recording / replay operators);
+  - `functions` (sweeps, cross-block tests, profiles, reset / integrity check);
+  - `procedure`;
+  - `bench` (TX interlock, board map, the Windows port list, cable tests Y1–Y8, the Y9 report).
+- **Shared data:** the C++ core reads JSON, not YAML. `shared/gen_json.py` writes `shared/json/` from `limits/` and `procedures/`; `--check` is part of `run_checks.sh`.
+- **Parity:** `proto/make_golden.py` records 12 scenarios against the Python emulator into `shared/golden/`:
+  - protocol / drivers (5);
+  - functions and procedures per block plus the whole board X-5 (5);
+  - two boards with Y1–Y8;
+  - operator answers, recorded as `o` events.
+  
+  The C++ tests run each scenario twice:
+  - against the recorded transcript: the same bytes, and the same results to 1e-9;
+  - against the C++ emulator: the same transcript, byte for byte, including the virtual time stamps and the operator answers.
+  
+  Mutations of a result or of an operator answer fail the test.
+- **Not ported (later phases):** C9 `decode_log`; the CLI (the GUI takes its place in S5); the scope module (S8).
+- **Not tested here (no Windows in this environment):** the MSVC build, the Win32 COM port and `list_ports` (SetupAPI). They are checked on the first Windows build.
+- **Known differences:**
+  - `integrity_check` without a profile reads the shadow registers in name order; Python reads them in first-use order. Only the read order differs.
+  - Python's `TypeError` for a wrong keyword argument is `ArgumentError` in C++.
+
+### 11.4 S5 result
+
+- **Program structure** (`win/afeui`, library `afeui_lib` shared by the two programs):
+  - `App`: Program Manager-style host window (menu bar, MDI workspace, status bar), window registry with cascade / tile / minimise to icons, dialogs, settings (JSON).
+  - `BoardWorker`, one per role A / B: owns transport, `Link` and `Session`; two-priority job queue (user jobs before polling); polls the ID and the selected block every 0.2 s (adjustable); the UI only reads a `BoardSnapshot` copy per frame. It runs threaded in the application and synchronously (virtual clock, one pump per frame) in the screenshot program.
+  - `LogTransport` decodes every transaction for the session log (C9) and wraps the clock, so every wait checks Cancel and the emulator's switch requests; `GuiOperator` turns C4 switch requests, [M] readings and confirmations into modal prompts (the emulator can answer them, as in the CLI).
+- **Coverage of section 3.1–3.7:**
+  - 3.1: connect dialog with port list, adapter type and USB location (C1, C11 board map), baud, board serial (C10), reconnect after link loss (C2), ID polling and block banner (C3), switch prompts (C4), greyed shadow values with their age (C5), dashboard with LD0–LD7, link statistics, link check and poll rate (C6, C7; FTDI latency hint), profiles with diff and verified apply (C8), session log with filters and export (C9), Identify per board (C11), integrity report after reconnect (C12).
+  - 3.2: register console R1–R5 (fields with units and converted values, raw edit, pulse buttons, terminal in the board-doc notation, watch list with change marks, reset check).
+  - 3.3–3.6: one window per block with every control item; the automatic functions open a parameter form (defaults from the core) and show their result in a result window (verdicts, derived values, table, plot with column choice, save). PLL: the divider table of pll_board.md §4.2 with the active row marked, expert R / N / CPI with f_PFD, N_eff = 2 N, f_vco and ICP. RX: capture viewer (X5 packet table, X6 tracks with packet annotations and two cursors, X7 against Test_Packet / TX user buffer of board A or B / a file of hex packets, X12 eye histogram, interleave skew, HS / FS decoding, saving in the `rx_decode.py` format).
+  - **D10** existed in neither the prototype nor the core: S5 adds `fn::cdr_ext_data` directly in C++ (operator sets each offset / jitter point at the SMA generator; f(CLK_RX), CDR_CH_OUT, sync, BER per point; jitter-tolerance table) with a GoogleTest. It has no golden scenario, because the prototype has no counterpart.
+  - 3.7: X-1…X-4 and the four bring-ups and the board wizard from the Procedures group (procedure runner, summary result).
+- **Skins:** Windows 3.11 (navy title bars, centred titles, system box, ▼ / ▲ boxes, frame with corner notches, bevel buttons with the heavy default border, cross checkboxes, pixel radio buttons, group boxes, white-on-navy highlighted list and menu items, own 16-colour icons) and modern; switched at run time (Options → Skin / Scale, integer scales 100–400 %), applied after the frame because the font atlas is locked during one.
+- **Skin review:** `afeui_shots` renders 10 scripted scenes (both skins, scale 1 and 2, every block window, console, log, dashboard, capture viewer, result plots, a dialog) with a CPU rasterizer (fixed point, top-left fill rule, bilinear texture sampling like D3D11) to PNG and compares them with `win/afeui/shots/`. The scenes run emulated boards with the synchronous worker, so the pixels are deterministic: Release and ASan / UBSan builds give identical files. `run_checks.sh` runs the compare; `--update` accepts a reviewed change.
+- **Tests added:** `afeui_tests` (threaded worker: connect, polling, job order, error reporting, Cancel of a waiting job, shutdown while busy; clean under ASan / UBSan and ThreadSanitizer), the D10 core test (42 core tests in all), the screenshot compare.
+- **Fixed on the way:** stale font pointer when a new ImGui context gets its atlas at the old address (crash in the second scene of a run); `InputInt` with `EnterReturnsTrue` (asserts in ImGui 1.91.9: number fields are now committed on Enter or − / +); skin change from the menu inside a frame; f_vco in the expert dividers ignored the CDCM ÷2.
+- **Not verified in this environment (no Windows toolchain):** `afebench.exe` (`platform/main_win32.cpp`: Win32 window, D3D11 with WARP fallback, per-monitor DPI, `WM_DPICHANGED` → nearest integer scale, native open / save dialogs, settings in `%APPDATA%\AFE Test Bench`, results in `Documents\AFE Test Bench\results`, `shared\` copied next to the exe) and the MSVC `/W4 /WX` build of `afeui`. Both need the first Windows build before S7.
+- **Left for later phases:** the language switch and RU texts, the WinHelp-style help viewer and HTML reports (S6); the scope module (S8). The FTDI latency timer is shown only as a hint: reading its value from the registry is not done.
 
 Total for v1.0: about **22–25 pw** (two-board support +2.5 pw, oscilloscope module +3 pw, longer bring-up).
 

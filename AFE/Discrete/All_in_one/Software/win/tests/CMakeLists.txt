@@ -1,0 +1,17 @@
+# GoogleTest: unit, emulator integration, transcript replay (parity with shared/golden/)
+find_package(GTest QUIET)
+if(NOT GTest_FOUND)
+  include(FetchContent)
+  FetchContent_Declare(googletest URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.zip)
+  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+  FetchContent_MakeAvailable(googletest)
+endif()
+file(GLOB AFE_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+add_executable(afecore_tests ${AFE_TEST_SOURCES}
+               ${CMAKE_CURRENT_SOURCE_DIR}/../afecore/tests/regmap_static_test.cpp)
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../afecore/tests/regmap_static_test.cpp
+                            PROPERTIES COMPILE_DEFINITIONS AFE_REGMAP_STATIC_NO_MAIN)
+target_link_libraries(afecore_tests PRIVATE afecore GTest::gtest GTest::gtest_main)
+target_compile_options(afecore_tests PRIVATE ${AFE_WARN})
+include(GoogleTest)
+gtest_discover_tests(afecore_tests DISCOVERY_TIMEOUT 60)
