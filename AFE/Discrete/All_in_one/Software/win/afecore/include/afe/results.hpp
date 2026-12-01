@@ -101,7 +101,10 @@ public:
     static Calibration for_board(const std::string& caldir, const std::string& serial);
     Json get(const std::string& key) const;   // null when absent
     std::optional<double> get_double(const std::string& key) const;
-    void set(const std::string& key, Json value, const std::string& src = "");
+    void set(const std::string& key, Json value, const std::string& src = "", const std::string& t = "");   // t: "" = now
+    void remove(const std::string& key, const std::string& src = "");   // history keeps a null entry
+    Json entries() const;   // {key: {value, t, src}}
+    Json history() const { return history_; }
     Json as_dict() const;
     void save() const;
     std::string path, board;

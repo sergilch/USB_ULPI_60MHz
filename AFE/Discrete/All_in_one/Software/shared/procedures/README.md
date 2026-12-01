@@ -16,4 +16,4 @@ One YAML file per procedure, shared by the Python prototype (`proto/afebench/pro
 | `cdr_bringup.yaml` | D11 | `CDR/doc/cdr_board.md` §10, steps 1–7 |
 | `board_bringup.yaml` | X-5 | all four, then X-1…X-4 |
 
-The texts are English for now. S6 moves them to `shared/lang/` keys.
+The texts here are the English originals. Their translations are keys of `shared/lang/<code>.json`, made from the step ids: `proc.<procedure>.title`, `proc.<procedure>.<step>.title` / `.text` / `.confirm` and `proc.<procedure>.<step>.m.<limit key>` for a manual reading (S6). `shared/check_lang.py` lists the keys a changed text needs; it fails when a language lacks one.

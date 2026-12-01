@@ -12,3 +12,8 @@ if(AFE_SANITIZE AND NOT MSVC)
   target_compile_options(afecore PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
   target_link_options(afecore PUBLIC -fsanitize=address,undefined)
 endif()
+
+# afereport: HTML reports of run / Y9 / result JSON files (S6)
+add_executable(afereport ${CMAKE_CURRENT_SOURCE_DIR}/tools/afereport.cpp)
+target_link_libraries(afereport PRIVATE afecore)
+target_compile_options(afereport PRIVATE ${AFE_WARN})

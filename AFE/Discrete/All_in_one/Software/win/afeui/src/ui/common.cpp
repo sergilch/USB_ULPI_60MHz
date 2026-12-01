@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <map>
 
 #include "afe/regmap.hpp"
@@ -11,7 +12,87 @@
 
 namespace afeui::ui {
 
+namespace {
+// printf with the decimal separator of the UI language for the float conversions only
+// (%s texts, %d, %x stay as they are): each conversion is formatted on its own
+std::string vfmt(const char* f, va_list ap, char decimal) {
+    std::string out;
+    char buf[512];
+    const char* p = f;
+    while (*p) {
+        if (*p != '%') {
+            out += *p++;
+            continue;
+        }
+        if (p[1] == '%') {
+            out += '%';
+            p += 2;
+            continue;
+        }
+        const char* a = p++;
+        while (*p && std::strchr("-+ #0", *p)) ++p;
+        int stars = 0;
+        auto digits = [&] {
+            if (*p == '*') {
+                ++stars;
+                ++p;
+            } else {
+                while (*p >= '0' && *p <= '9') ++p;
+            }
+        };
+        digits();
+        if (*p == '.') {
+            ++p;
+            digits();
+        }
+        int longs = 0;
+        bool size_t_ = false;
+        while (*p && std::strchr("hlLzjt", *p)) {
+            if (*p == 'l') ++longs;
+            if (*p == 'z' || *p == 'j' || *p == 't') size_t_ = true;
+            ++p;
+        }
+        char conv = *p ? *p++ : 0;
+        std::string spec(a, static_cast<std::size_t>(p - a));
+        int sv[2] = {0, 0};
+        for (int k = 0; k < stars; ++k) sv[k] = va_arg(ap, int);
+        auto put = [&](auto v) {
+            if (stars == 2) std::snprintf(buf, sizeof buf, spec.c_str(), sv[0], sv[1], v);
+            else if (stars == 1) std::snprintf(buf, sizeof buf, spec.c_str(), sv[0], v);
+            else std::snprintf(buf, sizeof buf, spec.c_str(), v);
+            out += buf;
+        };
+        switch (conv) {
+        case 'd': case 'i': case 'u': case 'x': case 'X': case 'o': case 'c':
+            if (size_t_) put(va_arg(ap, std::size_t));
+            else if (longs >= 2) put(va_arg(ap, long long));
+            else if (longs == 1) put(va_arg(ap, long));
+            else put(va_arg(ap, int));
+            break;
+        case 'f': case 'F': case 'g': case 'G': case 'e': case 'E': {
+            std::size_t at = out.size();
+            put(va_arg(ap, double));
+            if (decimal != '.') std::replace(out.begin() + static_cast<std::ptrdiff_t>(at), out.end(), '.', decimal);
+            break;
+        }
+        case 's': put(va_arg(ap, const char*)); break;
+        case 'p': put(va_arg(ap, void*)); break;
+        default: out += spec; break;
+        }
+    }
+    return out;
+}
+}  // namespace
+
 std::string fmt(const char* f, ...) {
+    va_list ap;
+    va_start(ap, f);
+    std::string s = vfmt(f, ap, afe::current_lang()->decimal);
+    va_end(ap);
+    return s;
+}
+
+std::string cfmt(const char* f, ...) {
     char buf[512];
     va_list ap;
     va_start(ap, f);
@@ -60,14 +141,13 @@ void BlockView::banner() {
     const skin::Palette& p = skin::pal();
     if (!s.connected()) {
         ImGui::PushStyleColor(ImGuiCol_Text, p.accent_bad);
-        ImGui::TextUnformatted(s.link == LinkState::Lost ? "Link lost - reconnecting; values are the last known."
-                                                         : "Not connected (File > Connect).");
+        ImGui::TextUnformatted(tr(s.link == LinkState::Lost ? "blk.link_lost" : "blk.not_connected").c_str());
         ImGui::PopStyleColor();
     } else if (!live()) {
         double age = s.age(block);
         ImGui::PushStyleColor(ImGuiCol_Text, p.accent_warn);
-        ImGui::TextUnformatted(fmt("Not selected (SW1:SW0 = %d%d selects %s); values %s.", rb.sw >> 1, rb.sw & 1,
-                                   block.c_str(), age < 0 ? "never read" : fmt("%.1f s old", age).c_str())
+        ImGui::TextUnformatted(tr("blk.not_selected", {std::to_string(rb.sw >> 1) + std::to_string(rb.sw & 1), block,
+                                                       age < 0 ? tr("blk.never_read") : tr("blk.age", {age})})
                                    .c_str());
         ImGui::PopStyleColor();
     }
@@ -179,7 +259,7 @@ void BlockView::pulse(const char* label, const std::string& r, const std::string
     ImGui::PushID((r + "." + f).c_str());
     if (skin::Button(label, ImVec2(0, 0), false, !disabled_)) {
         std::string b = block;
-        job("pulse " + r + "." + f, [b, r, f](BoardCtx& c) { c.s().driver(b).pulse(r, f); });
+        job(tr("job.pulse", {r + "." + f}), [b, r, f](BoardCtx& c) { c.s().driver(b).pulse(r, f); });
     }
     ImGui::PopID();
 }
@@ -326,6 +406,32 @@ const std::vector<FunctionSpec>& function_specs() {
     return specs;
 }
 
+std::string verdict_label(const std::string& v) {
+    // tr-keys: verdict.pass verdict.marginal verdict.fail verdict.info verdict.skipped verdict.none
+    if (v.empty()) return tr("verdict.none");
+    std::string k = "verdict." + v;
+    return afe::current_lang()->has(k) ? tr(k) : v;
+}
+
+std::string function_title(const FunctionSpec& s) {
+    // tr-keys: fn.cdr_bathtub fn.cdr_ber fn.cdr_ext_data fn.cdr_freq_cal fn.cdr_packet_test fn.cdr_tuning_curve
+    // tr-keys: fn.disc_sweep fn.loopback fn.pll_cdr fn.pll_lock_stats fn.pll_phase_stats fn.pll_reference_cases
+    // tr-keys: fn.pll_stability fn.pll_vco_curve fn.rx_capture_decode fn.rx_counter_rates fn.rx_tap_sweep
+    // tr-keys: fn.squelch_matrix fn.squelch_sweep fn.tx_amp_steps fn.tx_dac fn.tx_rx_cdr
+    return tr("fn." + s.fn);
+}
+
+const afe::Limit* limit_of(const std::string& id) {
+    static const afe::Limits lim = [] {
+        try {
+            return afe::Limits::load();
+        } catch (const std::exception&) {
+            return afe::Limits::from_json(afe::Json::parse("{\"limits\": {}}"));
+        }
+    }();
+    return id.empty() ? nullptr : lim.find(id);
+}
+
 const FunctionSpec* function_spec(const std::string& fn) {
     for (const auto& s : function_specs())
         if (s.fn == fn) return &s;
@@ -339,7 +445,7 @@ void function_buttons(App& app, const std::string& role, const std::vector<std::
     for (const auto& fn : fns) {
         const FunctionSpec* sp = function_spec(fn);
         if (!sp) continue;
-        std::string label = sp->code + " " + sp->title + "...";
+        std::string label = sp->code + " " + function_title(*sp) + "...";
         float w = ImGui::CalcTextSize(label.c_str()).x + skin::px(20);
         if (!first) {
             ImGui::SameLine();

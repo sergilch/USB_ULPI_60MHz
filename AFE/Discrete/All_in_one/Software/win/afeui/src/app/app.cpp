@@ -81,6 +81,7 @@ App::App(Options o) : opt(std::move(o)), p_(std::make_unique<Pending>()) {
         b.emulator_answers = settings.emu_answers;
         b.set_serial(settings.serial[static_cast<std::size_t>(i)]);
     }
+    apply_lang(settings.lang);
     apply_skin(settings.skin, settings.scale);
     open_main_groups();
 }
@@ -128,9 +129,42 @@ void App::request_skin(skin::Kind k, int scale) {
 }
 
 void App::end_frame() {
+    if (ImGui::GetFrameCount() % 60 == 0) log_lang_gaps();
+    if (!lang_req_.empty()) {
+        std::string code;
+        std::swap(code, lang_req_);
+        apply_lang(code);
+    }
     if (!skin_pending_) return;
     skin_pending_ = false;
     apply_skin(skin_req_, scale_req_);
+}
+
+void App::request_lang(const std::string& code) { lang_req_ = code; }
+
+// texts shown in English (no translation) or with no text at all: once each into the
+// session logs (SOFTWARE_PLAN.md section 7: missing keys fall back to English, logged)
+void App::log_lang_gaps() {
+    auto L = afe::current_lang();
+    if (!L) return;
+    std::vector<std::string> gaps = L->fallbacks();
+    for (const auto& m : L->missing()) gaps.push_back(m);
+    for (const auto& g : gaps) {
+        if (!lang_logged_.insert(L->code + ":" + g).second) continue;
+        for (auto& b : boards) b->note(tr("log.no_translation", {L->code, g}));
+    }
+}
+
+void App::apply_lang(const std::string& code) {
+    try {
+        afe::set_current_lang(std::make_shared<const afe::Lang>(afe::Lang::load(code)));
+        settings.lang = code;
+    } catch (const std::exception& e) {
+        if (code != "en") {
+            message(tr("menu.language"), tr("msg.lang_failed", {code, e.what()}), skin::DlgIcon::Warn);
+            apply_lang("en");
+        }
+    }
 }
 
 double App::now() const { return snap[static_cast<std::size_t>(active)].t_now; }
@@ -278,6 +312,16 @@ void App::open_capture(const std::string& role, const std::vector<std::uint32_t>
     show(ui::make_capture(role, words, meta, name, ++result_seq));
 }
 void App::open_result(const std::string& role, const afe::ResultPtr& r) { show(ui::make_result(role, r, ++result_seq)); }
+void App::open_help(const std::string& page) {
+    if (Window* w = find("help")) ui::help_go(w, page);
+    show(ui::make_help(page));
+}
+void App::open_runner(const std::string& role, const std::string& pid) { show(ui::make_runner(role, pid)); }
+void App::open_calibration(const std::string& role) { show(ui::make_calibration(role)); }
+void App::show_document(const std::string& title, const std::string& path) {
+    if (open_document) open_document(path);
+    else message(title, tr("msg.written", {path}), skin::DlgIcon::Info);
+}
 void App::open_main_groups() {
     show(ui::make_group_main());
     show(ui::make_group_procedures());
@@ -372,9 +416,9 @@ void App::ask_profile(bool save) {
                       settings.serial[static_cast<std::size_t>(active)].c_str());
 }
 
-void App::ask_path(const std::string& title, const std::string& initial, std::function<void(const std::string&)> done) {
+void App::ask_path(const std::string& title, const std::string& initial, std::function<void(const std::string&)> done, bool save) {
     if (file_dialog) {
-        std::string r = file_dialog(title.rfind("Save", 0) == 0 || title.rfind("Export", 0) == 0, title, initial);
+        std::string r = file_dialog(save, title, initial);
         if (!r.empty()) done(r);
         return;
     }
@@ -390,12 +434,12 @@ void App::take_results() {
         std::string role = i ? "B" : "A";
         for (auto& r : boards[static_cast<std::size_t>(i)]->take_results()) {
             open_result(role, r);
-            if (!r->words.empty()) open_capture(role, r->words, r->meta, r->func + " " + r->title);
+            if (!r->words.empty()) open_capture(role, r->words, r->meta, r->func + " " + tx(r->title));
         }
         const BoardSnapshot& s = snap[static_cast<std::size_t>(i)];
         if (s.error_id != p_->seen_error[static_cast<std::size_t>(i)]) {
             p_->seen_error[static_cast<std::size_t>(i)] = s.error_id;
-            if (!s.error.empty()) message("Board " + role, s.error, skin::DlgIcon::Warn);
+            if (!s.error.empty()) message(tr("msg.board", {role}), s.error, skin::DlgIcon::Warn);
         }
     }
 }
@@ -445,6 +489,7 @@ void App::frame() {
                   windows.end());
 
     status_bar(vp->Pos.y + vp->Size.y - sb_h, sb_h);
+    if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) open_help("index");
     prompts();
     dialogs();
 }
@@ -478,7 +523,7 @@ void App::caption_bar(float h) {
         }
     }
     int nb = (snap[0].link != LinkState::Closed) + (snap[1].link != LinkState::Closed);
-    std::string t = "AFE Test Bench" + (nb ? fmt(" - %d board%s", nb, nb > 1 ? "s" : "") : std::string());
+    std::string t = tr("app.title") + (nb ? " - " + tr_n("app.boards", nb, {nb}) : std::string());
     ImGui::PushFont(skin::fonts().bold);
     ImVec2 ts = ImGui::CalcTextSize(t.c_str());
     dl->AddText(ImVec2(std::floor((a.x + b.x - ts.x) * 0.5f), std::floor((a.y + b.y - s - ts.y) * 0.5f)), p.title_active_text, t.c_str());
@@ -490,51 +535,58 @@ void App::menu_bar() {
     if (!ImGui::BeginMenuBar()) return;
     std::string r = active_role();
     const BoardSnapshot& s = snapshot(r);
-    if (skin::BeginMenu("File")) {
-        if (skin::MenuItem("Connect board A...")) ask_connect(0);
-        if (skin::MenuItem("Connect board B...")) ask_connect(1);
-        if (skin::MenuItem(("Disconnect " + r).c_str(), nullptr, false, s.link != LinkState::Closed)) board(r).disconnect();
+    if (skin::BeginMenu(tr("menu.file").c_str())) {
+        if (skin::MenuItem(tr("menu.connect_a").c_str())) ask_connect(0);
+        if (skin::MenuItem(tr("menu.connect_b").c_str())) ask_connect(1);
+        if (skin::MenuItem(tr("menu.disconnect", {r}).c_str(), nullptr, false, s.link != LinkState::Closed)) board(r).disconnect();
         ImGui::Separator();
-        if (skin::MenuItem("Save profile...", nullptr, false, s.connected())) ask_profile(true);
-        if (skin::MenuItem("Load profile...", nullptr, false, s.connected())) ask_profile(false);
-        if (skin::MenuItem("Open capture...")) {
+        if (skin::MenuItem(tr("menu.save_profile").c_str(), nullptr, false, s.connected())) ask_profile(true);
+        if (skin::MenuItem(tr("menu.load_profile").c_str(), nullptr, false, s.connected())) ask_profile(false);
+        if (skin::MenuItem(tr("menu.open_capture").c_str())) {
             App* ap = this;
-            ask_path("Open capture", capture_dir() + "/", [ap, r](const std::string& path) {
+            ask_path(tr("dlg.open_capture"), capture_dir() + "/", [ap, r](const std::string& path) {
                 try {
                     auto [words, meta] = afe::rxdecode::load(path);
                     afe::Json m = afe::Json::object();
                     for (const auto& [k, v] : meta) m[k] = v;
                     ap->open_capture(r, words, m, path);
                 } catch (const std::exception& e) {
-                    ap->message("Open capture", e.what(), skin::DlgIcon::Warn);
+                    ap->message(tr("dlg.open_capture"), e.what(), skin::DlgIcon::Warn);
                 }
             });
         }
         ImGui::Separator();
-        if (skin::MenuItem("Exit", "Alt+F4")) quit = true;
+        if (skin::MenuItem(tr("menu.exit").c_str(), "Alt+F4")) quit = true;
         skin::EndMenu();
     }
-    if (skin::BeginMenu("Options")) {
-        if (skin::BeginMenu("Skin")) {
+    if (skin::BeginMenu(tr("menu.options").c_str())) {
+        if (skin::BeginMenu(tr("menu.skin").c_str())) {
             if (skin::MenuItem("Windows 3.11", nullptr, settings.skin == skin::Kind::Win311)) request_skin(skin::Kind::Win311, settings.scale);
-            if (skin::MenuItem("Modern", nullptr, settings.skin == skin::Kind::Modern)) request_skin(skin::Kind::Modern, settings.scale);
+            if (skin::MenuItem(tr("menu.skin_modern").c_str(), nullptr, settings.skin == skin::Kind::Modern)) request_skin(skin::Kind::Modern, settings.scale);
             skin::EndMenu();
         }
-        if (skin::BeginMenu("Scale")) {
+        if (skin::BeginMenu(tr("menu.scale").c_str())) {
             for (int k = 1; k <= 3; ++k)
                 if (skin::MenuItem(fmt("%d00 %%", k).c_str(), nullptr, settings.scale == k)) request_skin(settings.skin, k);
             skin::EndMenu();
         }
+        if (skin::BeginMenu(tr("menu.language").c_str())) {
+            for (const auto& [code, name] : afe::Lang::available())
+                if (skin::MenuItem(name.c_str(), nullptr, settings.lang == code)) request_lang(code);
+            ImGui::Separator();
+            if (skin::MenuItem(tr("menu.lang_pseudo").c_str(), nullptr, settings.lang == "qps")) request_lang("qps");
+            skin::EndMenu();
+        }
         ImGui::Separator();
-        if (skin::MenuItem("Verify writes (read back)", nullptr, &settings.verify))
+        if (skin::MenuItem(tr("menu.verify").c_str(), nullptr, &settings.verify))
             for (auto& b : boards) b->verify_writes = settings.verify;
-        if (skin::MenuItem("Emulator: flip the switches", nullptr, &settings.auto_switch))
+        if (skin::MenuItem(tr("menu.emu_switch").c_str(), nullptr, &settings.auto_switch))
             for (auto& b : boards) b->auto_switch_emulator = settings.auto_switch;
-        if (skin::MenuItem("Emulator: answer [M] readings", nullptr, &settings.emu_answers))
+        if (skin::MenuItem(tr("menu.emu_answers").c_str(), nullptr, &settings.emu_answers))
             for (auto& b : boards) b->emulator_answers = settings.emu_answers;
         skin::EndMenu();
     }
-    if (skin::BeginMenu("Board")) {
+    if (skin::BeginMenu(tr("menu.board").c_str())) {
         for (int i = 0; i < 2; ++i) {
             const BoardSnapshot& b = snap[static_cast<std::size_t>(i)];
             std::string label = fmt("%s: %s (%s)", i ? "B" : "A", b.serial.c_str(), link_state_name(b.link).c_str());
@@ -542,20 +594,20 @@ void App::menu_bar() {
         }
         ImGui::Separator();
         if (s.emulator && s.connected()) {
-            ImGui::TextDisabled("Emulated switches SW1:SW0 of %s", r.c_str());
+            ImGui::TextDisabled("%s", tr("menu.emu_switches", {r}).c_str());
             for (const char* b : afe::emu::AioBoard::ORDER) {
                 int sw = afe::regmap::block(b).sw;
                 if (skin::MenuItem(fmt("%d%d  %s", sw >> 1, sw & 1, b).c_str(), nullptr, s.emu_sw == sw)) board(r).emu_switch(sw);
             }
         } else {
-            ImGui::TextDisabled("Set SW1:SW0 on the board to select a block.");
+            ImGui::TextDisabled("%s", tr("menu.set_switches").c_str());
         }
         skin::EndMenu();
     }
-    if (skin::BeginMenu("Window")) {
-        if (skin::MenuItem("Cascade", "Shift+F5")) cascade();
-        if (skin::MenuItem("Tile", "Shift+F4")) tile();
-        if (skin::MenuItem("Arrange Icons")) arrange_icons();
+    if (skin::BeginMenu(tr("menu.window").c_str())) {
+        if (skin::MenuItem(tr("menu.cascade").c_str(), "Shift+F5")) cascade();
+        if (skin::MenuItem(tr("menu.tile").c_str(), "Shift+F4")) tile();
+        if (skin::MenuItem(tr("menu.arrange").c_str())) arrange_icons();
         ImGui::Separator();
         int n = 1;
         for (auto& w : windows) {
@@ -567,8 +619,10 @@ void App::menu_bar() {
         }
         skin::EndMenu();
     }
-    if (skin::BeginMenu("Help")) {
-        if (skin::MenuItem("About AFE Test Bench...")) p_->about_open = true;
+    if (skin::BeginMenu(tr("menu.help").c_str())) {
+        if (skin::MenuItem(tr("menu.help_contents").c_str(), "F1")) open_help("index");
+        ImGui::Separator();
+        if (skin::MenuItem(tr("menu.about").c_str())) p_->about_open = true;
         skin::EndMenu();
     }
     ImGui::EndMenuBar();
@@ -616,26 +670,28 @@ void App::status_bar(float y, float h) {
         const BoardSnapshot& b = snap[static_cast<std::size_t>(i)];
         std::string t = fmt("%s: %s  %s  %s", i ? "B" : "A", b.block.empty() ? "-" : b.block.c_str(),
                             b.port.empty() ? link_state_name(b.link).c_str() : b.port.c_str(), b.serial.c_str());
-        if (b.link == LinkState::Lost) t += "  lost";
+        if (b.link == LinkState::Lost) t += "  " + tr("link.lost");
         ImU32 col = b.connected() ? p.accent_ok : b.link == LinkState::Lost ? p.accent_bad : p.shadow;
         panel(t, skin::px(250), col, true);
         if (b.connected()) reqs += b.req_per_s;
     }
-    panel(fmt("%.0f req/s", reqs), skin::px(90), 0, false);
+    panel(tr("status.reqs", {std::lround(reqs)}), skin::px(90), 0, false);
     // running job of the active board, with Cancel
     const BoardSnapshot& a = snap[static_cast<std::size_t>(active)];
-    std::string busy = a.busy.empty() ? (a.queued ? fmt("%d queued", a.queued) : std::string("ready")) : a.busy;
+    std::string busy = a.busy.empty() ? (a.queued ? tr("status.queued", {a.queued}) : tr("status.ready")) : a.busy;
     float right = vp->Pos.x + vp->Size.x - skin::px(2);
     float bw = std::max(skin::px(120), right - x - skin::px(120));
     panel(busy, bw, 0, false);
     if (!a.busy.empty()) {
         ImGui::SetCursorScreenPos(ImVec2(x, top));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(skin::px(4), 0));
-        if (skin::Button("Cancel", ImVec2(skin::px(80), bot - top))) board(active_role()).cancel();
+        if (skin::Button(tr("dlg.cancel").c_str(), ImVec2(skin::px(80), bot - top))) board(active_role()).cancel();
         ImGui::PopStyleVar();
         x += skin::px(84);
     }
-    panel(settings.lang == "ru" ? "RU" : "EN", std::max(skin::px(30), right - x), 0, false);
+    std::string lc = afe::current_lang()->code;
+    std::transform(lc.begin(), lc.end(), lc.begin(), [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+    panel(lc, std::max(skin::px(30), right - x), 0, false);
     ImGui::End();
 }
 
@@ -646,7 +702,7 @@ void App::prompts() {
         const Prompt& pr = s.prompt;
         std::string role = i ? "B" : "A";
         if (pr.kind == Prompt::Kind::None || pr.id == p_->answered[static_cast<std::size_t>(i)]) continue;
-        std::string id = fmt("Board %s###prompt%d", role.c_str(), i);
+        std::string id = tr("msg.board", {role}) + fmt("###prompt%d", i);
         if (!ImGui::IsPopupOpen(id.c_str())) ImGui::OpenPopup(id.c_str());
         skin::DlgIcon icon = pr.kind == Prompt::Kind::Switch ? skin::DlgIcon::Info : skin::DlgIcon::Question;
         if (!skin::BeginDialog(id.c_str(), nullptr, icon)) continue;
@@ -656,44 +712,48 @@ void App::prompts() {
             ImGui::CloseCurrentPopup();
         };
         if (pr.kind == Prompt::Kind::Switch) {
-            ImGui::TextUnformatted(fmt("%s on board %s (%s).", pr.text.c_str(), role.c_str(), s.serial.c_str()).c_str());
-            ImGui::TextUnformatted(fmt("Waiting for the block ID ... (now: %s)", s.block.empty() ? "?" : s.block.c_str()).c_str());
-            if (s.emulator && skin::Button("Flip switches (emulator)", ImVec2(0, 0), true)) w.emu_switch(afe::regmap::block(pr.block).sw);
+            ImGui::TextUnformatted(tr("prompt.switch_on", {pr.text, role, s.serial}).c_str());
+            ImGui::TextUnformatted(tr("prompt.waiting", {s.block.empty() ? std::string("?") : s.block}).c_str());
+            if (s.emulator && skin::Button(tr("prompt.flip").c_str(), ImVec2(0, 0), true)) w.emu_switch(afe::regmap::block(pr.block).sw);
             if (s.emulator) ImGui::SameLine();
-            if (skin::Button("Cancel", ImVec2(skin::px(80), 0))) {
+            if (skin::Button(tr("dlg.cancel").c_str(), ImVec2(skin::px(80), 0))) {
                 w.cancel();
                 done(true);
             }
         } else if (pr.kind == Prompt::Kind::Measure) {
-            ImGui::TextUnformatted(fmt("[M] %s", pr.text.c_str()).c_str());
+            ImGui::TextUnformatted(fmt("[M] %s", tx(pr.text).c_str()).c_str());
+            if (const afe::Limit* lim = ui::limit_of(pr.key))
+                ImGui::TextDisabled("%s", tr("prompt.limit", {tx(lim->desc), lim->window(), lim->src}).c_str());
             ImGui::SetNextItemWidth(skin::px(140));
             char* buf = p_->measure_buf[static_cast<std::size_t>(i)];
             bool enter = ImGui::InputText(pr.unit.c_str(), buf, 32, ImGuiInputTextFlags_CharsScientific | ImGuiInputTextFlags_EnterReturnsTrue);
-            if (skin::Button("OK", ImVec2(skin::px(80), 0), true) || enter) {
+            if (skin::Button(tr("dlg.ok").c_str(), ImVec2(skin::px(80), 0), true) || enter) {
                 char* end = nullptr;
+                for (char* q = buf; *q; ++q)
+                    if (*q == ',') *q = '.';   // a decimal comma is accepted
                 double v = std::strtod(buf, &end);
                 w.answer(pr.id, end != buf ? std::optional<double>(v) : std::nullopt, true);
                 buf[0] = 0;
                 done(true);
             }
             ImGui::SameLine();
-            if (skin::Button("Skip", ImVec2(skin::px(80), 0))) {
+            if (skin::Button(tr("dlg.skip").c_str(), ImVec2(skin::px(80), 0))) {
                 w.answer(pr.id, std::nullopt, true);
                 done(true);
             }
             ImGui::SameLine();
-            if (skin::Button("Cancel", ImVec2(skin::px(80), 0))) {
+            if (skin::Button(tr("dlg.cancel").c_str(), ImVec2(skin::px(80), 0))) {
                 w.answer(pr.id, std::nullopt, false);
                 done(true);
             }
         } else {
-            ImGui::TextWrapped("%s", pr.text.c_str());
-            if (skin::Button("Continue", ImVec2(skin::px(90), 0), true)) {
+            ImGui::TextWrapped("%s", tx(pr.text).c_str());
+            if (skin::Button(tr("dlg.continue").c_str(), ImVec2(skin::px(90), 0), true)) {
                 w.answer(pr.id, std::nullopt, true);
                 done(true);
             }
             ImGui::SameLine();
-            if (skin::Button("Skip step", ImVec2(skin::px(90), 0))) {
+            if (skin::Button(tr("dlg.skip_step").c_str(), ImVec2(skin::px(90), 0))) {
                 w.answer(pr.id, std::nullopt, false);
                 done(true);
             }
@@ -715,7 +775,7 @@ void App::dialogs() {
             ImGui::TextUnformatted(m.text.c_str());
             ImGui::PopTextWrapPos();
             ImGui::Dummy(ImVec2(0, skin::px(4)));
-            if (skin::Button("OK", ImVec2(skin::px(80), 0), true) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+            if (skin::Button(tr("dlg.ok").c_str(), ImVec2(skin::px(80), 0), true) || ImGui::IsKeyPressed(ImGuiKey_Enter)) {
                 ImGui::CloseCurrentPopup();
                 p.msgs.erase(p.msgs.begin());
             }
@@ -726,10 +786,10 @@ void App::dialogs() {
     // ---- function parameters
     if (p.fn_open) {
         const auto* sp = ui::function_spec(p.fn);
-        std::string id = fmt("%s %s - board %s###fn", sp->code.c_str(), sp->title.c_str(), p.fn_role.c_str());
+        std::string id = tr("dlg.fn_title", {sp->code, ui::function_title(*sp), p.fn_role}) + "###fn";
         if (!ImGui::IsPopupOpen(id.c_str())) ImGui::OpenPopup(id.c_str());
         if (skin::BeginDialog(id.c_str(), nullptr, skin::DlgIcon::Question)) {
-            ImGui::TextDisabled("%s(...)  empty = default", sp->fn.c_str());
+            ImGui::TextDisabled("%s", tr("dlg.fn_hint", {sp->fn}).c_str());
             for (std::size_t k = 0; k < sp->params.size(); ++k) {
                 const auto& prm = sp->params[k];
                 std::string& val = p.fn_vals[k];
@@ -791,17 +851,17 @@ void App::dialogs() {
                         args[prm[0]] = a;
                     }
                 } catch (const std::exception&) {
-                    err = prm[0] + ": not a valid value";
+                    err = tr("dlg.fn_invalid", {prm[0]});
                 }
             }
             if (!err.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(skin::pal().accent_bad), "%s", err.c_str());
-            if (skin::Button("Run", ImVec2(skin::px(80), 0), true, err.empty())) {
-                run_function(p.fn_role, p.fn, args, sp->code + " " + sp->title);
+            if (skin::Button(tr("dlg.run").c_str(), ImVec2(skin::px(80), 0), true, err.empty())) {
+                run_function(p.fn_role, p.fn, args, sp->code + " " + ui::function_title(*sp));
                 p.fn_open = false;
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
-            if (skin::Button("Cancel", ImVec2(skin::px(80), 0))) {
+            if (skin::Button(tr("dlg.cancel").c_str(), ImVec2(skin::px(80), 0))) {
                 p.fn_open = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -812,12 +872,12 @@ void App::dialogs() {
     // ---- connect (C1, C2, C10, C11)
     if (p.con_open) {
         std::string role = p.con_idx ? "B" : "A";
-        std::string id = "Connect board " + role + "###con";
+        std::string id = tr("dlg.connect_title", {role}) + "###con";
         if (!ImGui::IsPopupOpen(id.c_str())) ImGui::OpenPopup(id.c_str());
         if (skin::BeginDialog(id.c_str(), nullptr, skin::DlgIcon::Question)) {
-            if (skin::Radio("Emulator", p.con_kind == 0)) p.con_kind = 0;
+            if (skin::Radio(tr("dlg.con_emulator").c_str(), p.con_kind == 0)) p.con_kind = 0;
             ImGui::SameLine();
-            if (skin::Radio("Serial port", p.con_kind == 1)) p.con_kind = 1;
+            if (skin::Radio(tr("dlg.con_serial").c_str(), p.con_kind == 1)) p.con_kind = 1;
             ImGui::SameLine();
             if (skin::Radio("TCP", p.con_kind == 2)) p.con_kind = 2;
             if (p.con_kind == 1) {
@@ -830,34 +890,32 @@ void App::dialogs() {
                     }
                     ImGui::EndListBox();
                 } else if (p.ports.empty()) {
-                    ImGui::TextDisabled("No port list on this system: type the device.");
+                    ImGui::TextDisabled("%s", tr("dlg.con_no_ports").c_str());
                 }
                 // C7: an FTDI adapter answers small reads only after its latency timer (16 ms default)
                 for (const auto& pi : p.ports)
                     if (pi.device == p.con_port && pi.vid == 0x0403)
-                        ImGui::TextWrapped("FTDI adapter: set its latency timer to 1 ms (Device Manager, port, Port Settings, "
-                                           "Advanced); with the default 16 ms every read takes about 16 ms. The link check "
-                                           "after connecting shows the round-trip time.");
+                        ImGui::TextWrapped("%s", tr("dlg.con_ftdi").c_str());
                 ImGui::SetNextItemWidth(skin::px(200));
-                ImGui::InputText("port", p.con_port, sizeof p.con_port);
-                ImGui::TextUnformatted("Baud:");
+                ImGui::InputText(tr("dlg.con_port").c_str(), p.con_port, sizeof p.con_port);
+                ImGui::TextUnformatted(tr("dlg.con_baud").c_str());
                 ImGui::SameLine();
                 if (skin::Radio("921600", p.con_baud == 0)) p.con_baud = 0;
                 ImGui::SameLine();
-                if (skin::Radio("115200 (TX board)", p.con_baud == 1)) p.con_baud = 1;
+                if (skin::Radio(tr("dlg.con_115200").c_str(), p.con_baud == 1)) p.con_baud = 1;
                 for (const auto& w : p.map_warn) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(skin::pal().accent_warn), "%s", w.c_str());
             } else if (p.con_kind == 2) {
                 ImGui::SetNextItemWidth(skin::px(200));
                 ImGui::InputTextWithHint("host:port", "127.0.0.1:5555", p.con_port, sizeof p.con_port);
             } else {
                 ImGui::SetNextItemWidth(skin::px(110));
-                ImGui::InputInt("seed", &p.con_seed);
+                ImGui::InputInt(tr("dlg.con_seed").c_str(), &p.con_seed);
                 ImGui::SetNextItemWidth(skin::px(110));
-                ImGui::InputFloat("clock ppm", &p.con_ppm, 1, 10, "%.1f");
+                ImGui::InputFloat(tr("dlg.con_ppm").c_str(), &p.con_ppm, 1, 10, "%.1f");
             }
             ImGui::SetNextItemWidth(skin::px(200));
-            ImGui::InputText("board serial (C10)", p.con_serial, sizeof p.con_serial);
-            if (skin::Button("Connect", ImVec2(skin::px(90), 0), true)) {
+            ImGui::InputText(tr("dlg.con_serial_no").c_str(), p.con_serial, sizeof p.con_serial);
+            if (skin::Button(tr("dlg.connect").c_str(), ImVec2(skin::px(90), 0), true)) {
                 Connection c;
                 c.kind = p.con_kind == 0 ? Connection::Kind::Emulator : p.con_kind == 1 ? Connection::Kind::Serial : Connection::Kind::Tcp;
                 c.port = p.con_port;
@@ -879,7 +937,7 @@ void App::dialogs() {
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
-            if (skin::Button("Cancel", ImVec2(skin::px(90), 0))) {
+            if (skin::Button(tr("dlg.cancel").c_str(), ImVec2(skin::px(90), 0))) {
                 p.con_open = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -890,11 +948,11 @@ void App::dialogs() {
     // ---- profiles (C8)
     if (p.prof_open) {
         std::string role = active_role();
-        std::string id = std::string(p.prof_save ? "Save profile" : "Load profile") + " - board " + role + "###prof";
+        std::string id = tr(p.prof_save ? "dlg.prof_save_title" : "dlg.prof_load_title", {role}) + "###prof";
         if (!ImGui::IsPopupOpen(id.c_str())) ImGui::OpenPopup(id.c_str());
         if (skin::BeginDialog(id.c_str(), nullptr, skin::DlgIcon::Question)) {
             ImGui::SetNextItemWidth(skin::px(380));
-            ImGui::InputText("file", p.prof_path, sizeof p.prof_path);
+            ImGui::InputText(tr("dlg.prof_file").c_str(), p.prof_path, sizeof p.prof_path);
             auto ps = p.prof;
             std::string status;
             afe::Json diff;
@@ -905,46 +963,46 @@ void App::dialogs() {
             }
             std::string path = p.prof_path;
             if (p.prof_save) {
-                ImGui::TextUnformatted("Blocks (each is selected in turn, C4):");
+                ImGui::TextUnformatted(tr("dlg.prof_blocks").c_str());
                 for (int k = 0; k < 4; ++k) {
                     ImGui::SameLine();
                     skin::Checkbox(afe::emu::AioBoard::ORDER[static_cast<std::size_t>(k)], &p.prof_blocks[k]);
                 }
-                if (skin::Button("Save", ImVec2(skin::px(90), 0), true)) {
+                if (skin::Button(tr("dlg.save").c_str(), ImVec2(skin::px(90), 0), true)) {
                     std::vector<std::string> names;
                     for (int k = 0; k < 4; ++k)
                         if (p.prof_blocks[k]) names.emplace_back(afe::emu::AioBoard::ORDER[static_cast<std::size_t>(k)]);
-                    board(role).post("save profile", [ps, names, path](BoardCtx& c) {
+                    board(role).post(tr("job.save_profile"), [ps, names, path](BoardCtx& c) {
                         afe::save_profile(c.s(), names, path);
                         std::lock_guard<std::mutex> lk(ps->m);
-                        ps->status = "saved " + path;
+                        ps->status = tr("dlg.prof_saved", {path});
                     });
                 }
             } else {
-                if (skin::Button("Compare", ImVec2(skin::px(90), 0), false)) {
-                    board(role).post("compare profile", [ps, path](BoardCtx& c) {
+                if (skin::Button(tr("dlg.prof_compare").c_str(), ImVec2(skin::px(90), 0), false)) {
+                    board(role).post(tr("job.compare_profile"), [ps, path](BoardCtx& c) {
                         afe::Json prof = afe::load_profile(path);
                         afe::Json d = afe::diff_profile(c.s(), prof);
                         std::lock_guard<std::mutex> lk(ps->m);
                         ps->prof = prof;
                         ps->diff = d;
-                        ps->status = "compared";
+                        ps->status = tr("dlg.prof_compared");
                     });
                 }
                 ImGui::SameLine();
-                if (skin::Button("Apply (verified)", ImVec2(0, 0), true)) {
-                    board(role).post("apply profile", [ps, path](BoardCtx& c) {
+                if (skin::Button(tr("dlg.prof_apply").c_str(), ImVec2(0, 0), true)) {
+                    board(role).post(tr("job.apply_profile"), [ps, path](BoardCtx& c) {
                         afe::Json prof = afe::load_profile(path);
                         afe::apply_profile(c.s(), prof);
                         afe::Json d = afe::diff_profile(c.s(), prof);
                         std::lock_guard<std::mutex> lk(ps->m);
                         ps->diff = d;
-                        ps->status = "applied; remaining differences below";
+                        ps->status = tr("dlg.prof_applied");
                     });
                 }
                 if (diff.is_object()) {
                     if (ImGui::BeginTable("##pdiff", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg, ImVec2(skin::px(420), 0))) {
-                        for (const char* h : {"block", "register", "board", "profile"}) ImGui::TableSetupColumn(h);
+                        for (const char* h : {"dlg.prof_col_block", "dlg.prof_col_reg", "dlg.prof_col_board", "dlg.prof_col_profile"}) ImGui::TableSetupColumn(tr(h).c_str());
                         ImGui::TableHeadersRow();
                         int n = 0;
                         for (const auto& [blk, rows] : diff.as_object())
@@ -959,12 +1017,12 @@ void App::dialogs() {
                                 }
                             }
                         ImGui::EndTable();
-                        if (!n) ImGui::TextUnformatted("No differences.");
+                        if (!n) ImGui::TextUnformatted(tr("dlg.prof_no_diff").c_str());
                     }
                 }
             }
             if (!status.empty()) ImGui::TextUnformatted(status.c_str());
-            if (skin::Button("Close", ImVec2(skin::px(90), 0))) {
+            if (skin::Button(tr("dlg.close").c_str(), ImVec2(skin::px(90), 0))) {
                 p.prof_open = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -979,7 +1037,7 @@ void App::dialogs() {
         if (skin::BeginDialog(id.c_str(), nullptr, skin::DlgIcon::Question)) {
             ImGui::SetNextItemWidth(skin::px(420));
             bool enter = ImGui::InputText("##path", p.path_buf, sizeof p.path_buf, ImGuiInputTextFlags_EnterReturnsTrue);
-            if (skin::Button("OK", ImVec2(skin::px(80), 0), true) || enter) {
+            if (skin::Button(tr("dlg.ok").c_str(), ImVec2(skin::px(80), 0), true) || enter) {
                 auto done = p.path_done;
                 std::string path = p.path_buf;
                 p.path_open = false;
@@ -987,7 +1045,7 @@ void App::dialogs() {
                 if (done && !path.empty()) done(path);
             }
             ImGui::SameLine();
-            if (skin::Button("Cancel", ImVec2(skin::px(80), 0))) {
+            if (skin::Button(tr("dlg.cancel").c_str(), ImVec2(skin::px(80), 0))) {
                 p.path_open = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -997,22 +1055,25 @@ void App::dialogs() {
     }
     // ---- about
     if (p.about_open) {
-        if (!ImGui::IsPopupOpen("About AFE Test Bench###about")) ImGui::OpenPopup("About AFE Test Bench###about");
-        if (skin::BeginDialog("About AFE Test Bench###about", nullptr, skin::DlgIcon::Info)) {
+        std::string id = tr("dlg.about_title") + "###about";
+        if (!ImGui::IsPopupOpen(id.c_str())) ImGui::OpenPopup(id.c_str());
+        if (skin::BeginDialog(id.c_str(), nullptr, skin::DlgIcon::Info)) {
             ImGui::PushFont(skin::fonts().bold);
-            ImGui::TextUnformatted("AFE Test Bench");
+            ImGui::TextUnformatted(tr("app.title").c_str());
             ImGui::PopFont();
-            ImGui::TextUnformatted("Test software of the discrete all-in-one AFE boards.");
-            ImGui::TextUnformatted(("Skin: " + skin::name(settings.skin) + fmt(", scale %d00 %%", settings.scale)).c_str());
+            ImGui::TextUnformatted(tr("dlg.about_text").c_str());
+            ImGui::TextUnformatted(tr("dlg.about_skin", {settings.skin == skin::Kind::Modern ? tr("menu.skin_modern") : std::string("Windows 3.11"),
+                                                         settings.scale * 100, afe::current_lang()->name}).c_str());
             ImGui::Separator();
+            // licence lines stay English: they are the licences' own wording
             ImGui::TextUnformatted("Fonts: Noto Sans, Noto Sans Mono - SIL Open Font License 1.1");
             ImGui::TextUnformatted("Dear ImGui, ImPlot - MIT License");
             ImGui::TextUnformatted("FreeType - The FreeType Project License. Portions of this software are");
             ImGui::TextUnformatted("  copyright (c) 2024 The FreeType Project (www.freetype.org). All rights reserved.");
             ImGui::TextUnformatted("stb_image_write - public domain / MIT");
-            ImGui::TextUnformatted("Icons: drawn for this program. No Microsoft assets are used.");
-            ImGui::TextUnformatted("Licence texts: LICENSES.md and shared/fonts/OFL.txt beside the program.");
-            if (skin::Button("OK", ImVec2(skin::px(80), 0), true)) {
+            ImGui::TextUnformatted(tr("dlg.about_icons").c_str());
+            ImGui::TextUnformatted(tr("dlg.about_licences").c_str());
+            if (skin::Button(tr("dlg.ok").c_str(), ImVec2(skin::px(80), 0), true)) {
                 p.about_open = false;
                 ImGui::CloseCurrentPopup();
             }

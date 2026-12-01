@@ -22,6 +22,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <d3d11.h>
+#include <shellapi.h>
 #include <shlobj.h>
 
 #include <algorithm>
@@ -286,6 +287,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show) {
         afeui::App app(o);
         g_app = &app;
         app.file_dialog = file_dialog;
+        app.open_document = [](const std::string& path) {
+            ShellExecuteW(nullptr, L"open", widen(path).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        };
         if (first_start) app.apply_skin(app.settings.skin, scale_for_dpi(dpi));   // before the first frame
         app.take_font_changed();   // the backend creates the font texture in its first NewFrame
 

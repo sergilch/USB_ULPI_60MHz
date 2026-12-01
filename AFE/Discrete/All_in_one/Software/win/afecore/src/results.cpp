@@ -408,10 +408,10 @@ std::optional<double> Calibration::get_double(const std::string& key) const {
     return std::nullopt;
 }
 
-void Calibration::set(const std::string& key, Json value, const std::string& src) {
+void Calibration::set(const std::string& key, Json value, const std::string& src, const std::string& t) {
     Json e = Json::object();
     e["value"] = value;
-    e["t"] = now_iso();
+    e["t"] = t.empty() ? now_iso() : t;
     e["src"] = src;
     data_[key] = e;
     Json h = Json::object();
@@ -422,6 +422,23 @@ void Calibration::set(const std::string& key, Json value, const std::string& src
     history_.push_back(h);
     save();
 }
+
+void Calibration::remove(const std::string& key, const std::string& src) {
+    if (!data_.find(key)) return;
+    Json o = Json::object();
+    for (const auto& [k, e] : data_.as_object())
+        if (k != key) o[k] = e;
+    data_ = o;
+    Json h = Json::object();
+    h["key"] = key;
+    h["value"] = Json();
+    h["t"] = now_iso();
+    h["src"] = src;
+    history_.push_back(h);
+    save();
+}
+
+Json Calibration::entries() const { return data_; }
 
 Json Calibration::as_dict() const {
     Json o = Json::object();

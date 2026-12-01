@@ -1,9 +1,11 @@
 // results.cpp - one Result of a function: verdicts with limits and windows, derived
 // values, notes, the data table and a plot of chosen columns (the plots of T8, X9, X10,
-// P5-P9, D5-D9, X-1..X-4).  A capture result opens the capture viewer.
+// P5-P9, D5-D9, X-1..X-4).  A capture result opens the capture viewer; a saved result
+// writes its HTML report (Q3) next to the JSON and opens it.
 #include <algorithm>
 #include <cmath>
 
+#include "afe/report.hpp"
 #include "afe/results.hpp"
 #include "implot.h"
 #include "ui/windows.hpp"
@@ -22,7 +24,7 @@ ImU32 verdict_col(const std::string& v) {
 
 std::string cell(const afe::Json& v) {
     if (v.is_null()) return "";
-    if (v.is_number() && !v.is_int()) return afe::fmt_g(v.as_double(), 6);
+    if (v.is_number() && !v.is_int()) return afe::current_lang()->fmt_g(v.as_double(), 6);
     return afe::jsonable_text(v);
 }
 
@@ -46,7 +48,7 @@ public:
         numeric_ = num;
     }
     std::string title() const override {
-        return (role.empty() ? "" : role + ": ") + r_->func + " " + r_->title;
+        return (role.empty() ? "" : role + ": ") + r_->func + " " + tx(r_->title);
     }
     skin::Icon icon() const override { return skin::Icon::Results; }
     ImVec2 default_size() const override { return ImVec2(skin::px(620), skin::px(520)); }
@@ -57,32 +59,39 @@ public:
         skin::Lamp("", true, verdict_col(v), true);
         ImGui::SameLine(0, skin::px(6));
         ImGui::PushFont(skin::fonts().bold);
-        ImGui::TextUnformatted(fmt("%s - %s", r.title.c_str(), v.empty() ? "no verdict" : v.c_str()).c_str());
+        ImGui::TextUnformatted((tx(r.title) + " - " + verdict_label(v)).c_str());
         ImGui::PopFont();
-        ImGui::TextUnformatted(fmt("%s%s%s", r.board ? r.board->c_str() : "", r.block ? ", block " : "", r.block ? r.block->c_str() : "").c_str());
-        if (r.path) ImGui::TextDisabled("saved: %s", r.path->c_str());
+        ImGui::TextUnformatted(((r.board ? *r.board : std::string()) + (r.block ? tr("res.block", {*r.block}) : std::string())).c_str());
+        if (r.path) ImGui::TextDisabled("%s", tr("res.saved", {*r.path}).c_str());
         if (!r.words.empty()) {
-            if (skin::Button("Open capture viewer", ImVec2(0, 0), true))
-                app.open_capture(role, r.words, r.meta, r.func + " " + r.title);
+            if (skin::Button(tr("res.open_capture").c_str(), ImVec2(0, 0), true))
+                app.open_capture(role, r.words, r.meta, r.func + " " + tx(r.title));
             ImGui::SameLine();
         }
-        if (!r.path && skin::Button("Save")) {
+        if (r.path && skin::Button(tr("run.report").c_str())) {   // Q3: printable HTML in the UI language
+            try {
+                app.show_document(tr("run.report"), afe::report::write(*r.path, "", *afe::current_lang()));
+            } catch (const std::exception& e) {
+                app.message(tr("run.report"), e.what(), skin::DlgIcon::Warn);
+            }
+        }
+        if (!r.path && skin::Button(tr("dlg.save").c_str())) {
             try {
                 r_->save(app.opt.outdir);
             } catch (const std::exception& e) {
-                app.message("Save result", e.what(), skin::DlgIcon::Warn);
+                app.message(tr("res.save_title"), e.what(), skin::DlgIcon::Warn);
             }
         }
         if (ImGui::BeginTabBar("##res")) {
-            if (!numeric_.empty() && r.rows.size() > 1 && ImGui::BeginTabItem("Plot")) {
+            if (!numeric_.empty() && r.rows.size() > 1 && ImGui::BeginTabItem((tr("res.plot") + "###plot").c_str())) {
                 plot();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Verdicts")) {
+            if (ImGui::BeginTabItem((tr("res.verdicts") + "###verdicts").c_str())) {
                 verdicts();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem(fmt("Data (%zu)", r.rows.size()).c_str())) {
+            if (ImGui::BeginTabItem((tr("res.data", {r.rows.size()}) + "###data").c_str())) {
                 table();
                 ImGui::EndTabItem();
             }
@@ -129,16 +138,16 @@ private:
     void verdicts() {
         const afe::Result& r = *r_;
         if (!r.verdicts.empty() && ImGui::BeginTable("##verd", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
-            ImGui::TableSetupColumn("check");
-            ImGui::TableSetupColumn("value");
-            ImGui::TableSetupColumn("limit");
-            ImGui::TableSetupColumn("verdict");
-            ImGui::TableSetupColumn("source");
+            ImGui::TableSetupColumn(tr("res.col_check").c_str());
+            ImGui::TableSetupColumn(tr("col.value").c_str());
+            ImGui::TableSetupColumn(tr("res.col_limit").c_str());
+            ImGui::TableSetupColumn(tr("res.col_verdict").c_str());
+            ImGui::TableSetupColumn(tr("res.col_source").c_str());
             ImGui::TableHeadersRow();
             for (const auto& v : r.verdicts) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(v.get_string("label", v.get_string("key", "")).c_str());
+                ImGui::TextUnformatted(tx(v.get_string("label", v.get_string("key", ""))).c_str());
                 ImGui::TableNextColumn();
                 const afe::Json* val = v.find("value");
                 ImGui::TextUnformatted(((val ? cell(*val) : "") + " " + v.get_string("unit", "")).c_str());
@@ -146,14 +155,14 @@ private:
                 ImGui::TextUnformatted(v.get_string("window", "").c_str());
                 ImGui::TableNextColumn();
                 std::string vd = v.get_string("verdict", "");
-                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(verdict_col(vd)), "%s", vd.c_str());
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(verdict_col(vd)), "%s", verdict_label(vd).c_str());
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(v.get_string("src", "").c_str());
             }
             ImGui::EndTable();
         }
         if (r.derived.is_object() && r.derived.size()) {
-            ImGui::SeparatorText("Derived");
+            ImGui::SeparatorText(tr("res.derived").c_str());
             for (const auto& [k, val] : r.derived.as_object()) {
                 std::string t = cell(val);
                 if (t.size() > 160) t = t.substr(0, 160) + " ...";
@@ -161,12 +170,12 @@ private:
             }
         }
         if (!r.notes.empty()) {
-            ImGui::SeparatorText("Notes");
-            for (const auto& n : r.notes) ImGui::TextWrapped("%s", n.c_str());
+            ImGui::SeparatorText(tr("res.notes").c_str());
+            for (const auto& n : r.notes) ImGui::TextWrapped("%s", tx(n).c_str());
         }
         if (!r.sub.empty()) {
-            ImGui::SeparatorText("Sub-results");
-            for (const auto& s : r.sub) ImGui::TextUnformatted(fmt("%s %s: %s", s->func.c_str(), s->title.c_str(), s->verdict().c_str()).c_str());
+            ImGui::SeparatorText(tr("res.sub").c_str());
+            for (const auto& s : r.sub) ImGui::TextUnformatted((s->func + " " + tx(s->title) + ": " + verdict_label(s->verdict())).c_str());
         }
     }
 

@@ -37,6 +37,9 @@ python3 shared/gen_json.py --check || fail=1
 step "golden data up to date (proto/make_golden.py --check)"
 (cd proto && python3 make_golden.py --check) || fail=1
 
+step "language files and help pages (shared/check_lang.py)"
+if lang=$(python3 shared/check_lang.py); then echo "$lang" | tail -1; else echo "$lang"; fail=1; fi
+
 step "C++ core: build + GoogleTest (win/, build/win)"
 built=0
 if command -v cmake >/dev/null 2>&1; then

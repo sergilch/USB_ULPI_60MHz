@@ -5,6 +5,7 @@ This builds the C++ part of the PC software in AFE\Discrete\All_in_one\Software\
   afecore         static library (transport, protocol, drivers, emulator, functions)
   afebench.exe    the GUI application (Win32 + Direct3D 11, Dear ImGui)
   afeui_shots.exe headless screenshot program (skin review)
+  afereport.exe   command-line HTML report writer (afereport --lang ru file.json)
   afecore_tests.exe, afeui_tests.exe   GoogleTest programs
 
 NOTE: afebench.exe and the MSVC build have not been compiled yet (they were
@@ -40,9 +41,11 @@ The first configure takes a few minutes (downloads + FreeType). Results:
   build\win\afeui\Release\afebench.exe          the application
   build\win\afeui\Release\shared\fonts\         copied next to the exe
   build\win\afeui\Release\shared\json\          copied next to the exe
+  build\win\afeui\Release\shared\lang\          languages and help pages, copied next to the exe
   build\win\afeui\Release\LICENSES.md           third-party licences
   build\win\afeui\Release\afeui_shots.exe
   build\win\tests\Release\afecore_tests.exe
+  build\win\afecore\Release\afereport.exe
 
 Open the generated solution in the IDE if you want to debug:
 
@@ -102,6 +105,9 @@ shot). Do not replace the references (--update) unless the change is intended.
   (115200 for the separate TX board), and enter the board serial number.
 - Settings and the board map:  %APPDATA%\AFE Test Bench\
   Results and calibration:     Documents\AFE Test Bench\results\
+- Options > Language switches between English and Russian; F1 opens the help.
+  A report (Report button of a result or of the procedure runner) opens in the
+  default browser.
 - The exe folder runs on its own: you can copy it to another PC (with
   shared\ and LICENSES.md next to the exe). The program then finds its fonts and
   limits there. Otherwise it uses the Software folder it was built from. The
@@ -126,6 +132,8 @@ Pass options when you configure, e.g.  cmake -S win -B build\win -DAFE_WERROR=OF
   the graphics driver, or run the program locally instead of over remote desktop.
 - Fonts missing / blank text: shared\fonts must be next to the exe, or
   AFE_SOFTWARE_DIR must point at the Software folder.
+- Texts in English only / "Language ru cannot be loaded": shared\lang must be
+  next to the exe (the build copies it).
 - Start again from scratch: delete build\win and run step 2 again.
 
 The Linux checks (run_checks.sh) do not run on Windows. They need iverilog,

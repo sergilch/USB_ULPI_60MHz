@@ -9,6 +9,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -98,6 +99,9 @@ public:
                       const std::string& name);
     void open_result(const std::string& role, const afe::ResultPtr& r);
     void open_main_groups();
+    void open_help(const std::string& page);   // help viewer (shared/lang/<code>/help/<page>.md)
+    void open_runner(const std::string& role, const std::string& pid);   // procedure runner (Q1)
+    void open_calibration(const std::string& role);                      // calibration DB (Q4)
     void cascade();
     void tile();
     void arrange_icons();
@@ -107,13 +111,17 @@ public:
     void ask_function(const std::string& role, const std::string& fn);   // parameter form
     void ask_connect(int idx);
     void ask_profile(bool save);
-    void ask_path(const std::string& title, const std::string& initial, std::function<void(const std::string&)> done);
+    // save: a save dialog (a file may be created / overwritten), else an open dialog
+    void ask_path(const std::string& title, const std::string& initial, std::function<void(const std::string&)> done, bool save = false);
 
     // ---- settings
     Settings settings;
     void apply_skin(skin::Kind k, int scale);   // outside NewFrame()..Render() only
     // from the UI: the skin changes in end_frame() (the font atlas is locked during a frame)
     void request_skin(skin::Kind k, int scale);
+    // language (shared/lang/<code>.json, "qps" = pseudo); applied in end_frame()
+    void request_lang(const std::string& code);
+    void apply_lang(const std::string& code);
     void load_settings();
     void save_settings() const;
     Options opt;
@@ -122,6 +130,9 @@ public:
     std::string capture_dir() const;
     // platform hook: native open / save dialog (no hook: ask_path shows its own; "" = cancelled)
     std::function<std::string(bool save, const std::string& title, const std::string& initial)> file_dialog;
+    // platform hook: open a document (an HTML report) with the system's program; none: a message
+    std::function<void(const std::string& path)> open_document;
+    void show_document(const std::string& title, const std::string& path);
     // time shown in the UI: the active board's clock (virtual for the emulator)
     double now() const;
 
@@ -136,13 +147,17 @@ private:
     bool skin_pending_ = false;
     skin::Kind skin_req_ = skin::Kind::Win311;
     int scale_req_ = 1;
+    std::string lang_req_;
+    std::set<std::string> lang_logged_;   // texts without translation already in the log
+    void log_lang_gaps();
     struct Pending;
     std::unique_ptr<Pending> p_;
 };
 
 // ---------------------------------------------------------------- shared helpers (ui/common.cpp)
 namespace ui {
-std::string fmt(const char* f, ...);
+std::string fmt(const char* f, ...);    // display text: floats with the UI language's decimal separator
+std::string cfmt(const char* f, ...);   // invariant (files, IDs)
 std::string hex(std::uint32_t v, int digits);
 // a register field shown and edited through the board worker (writes are jobs)
 class BlockView {
@@ -194,6 +209,9 @@ struct FunctionSpec {
 };
 const std::vector<FunctionSpec>& function_specs();
 const FunctionSpec* function_spec(const std::string& fn);
+std::string function_title(const FunctionSpec& s);   // tr("fn.<fn>")
+std::string verdict_label(const std::string& v);     // pass / fail / ... in the UI language ("" no verdict)
+const afe::Limit* limit_of(const std::string& id);   // shared limits; nullptr: no such limit
 // plot item style of the skin: line weight = scale, optional colour (0 = automatic) and markers
 ImPlotSpec plot_spec(ImU32 col = 0, bool markers = false);
 // a line diagram of the TX terminations (T5)

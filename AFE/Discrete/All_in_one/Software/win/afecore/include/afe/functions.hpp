@@ -119,6 +119,12 @@ Json apply_profile(Session& s, const Json& prof, const std::vector<std::string>&
 Json reset_check(Session& s, std::vector<std::string> names = {});
 Json integrity_check(Session& s, const Json* reference = nullptr, std::vector<std::string> names = {});
 
+// Q4 (S6, C++ only): write the calibrated defaults of the board's calibration DB into the
+// blocks (each selected in turn): RX V_SQ / V_DISC codes and TAP_S, PLL VTUNE_SET at
+// 480 MHz, CDR V_A at 480 MHz and the IDELAY centre tap. A key the DB lacks is skipped.
+// Rows: key, block, register, value; result "Q4" "calibrated defaults".
+ResultPtr apply_calibration(Session& s, const std::vector<std::string>& blocks = {"RX", "PLL", "CDR"});
+
 // ---------------------------------------------------------------- action registry (procedure.py)
 using Action = std::function<ResultPtr(Session&, const Json&)>;
 const std::map<std::string, Action>& actions();

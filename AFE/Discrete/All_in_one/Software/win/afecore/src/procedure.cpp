@@ -45,7 +45,8 @@ static ResultPtr expect_fields(Session& s, const std::string& block, const std::
     std::transform(lr.begin(), lr.end(), lr.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     std::string ftext = py_repr(fields);
     r->add_verdict(lb + "." + lr, block + "." + reg + " " + ftext, v, "", bad.empty() ? PASS : FAIL, ftext, "step");
-    if (!bad.empty()) r->note("differs: {" + bad + "}");
+    std::string braced = "{" + bad + "}";   // a Python dict repr
+    if (!bad.empty()) r->note("differs: " + braced);
     return r;
 }
 

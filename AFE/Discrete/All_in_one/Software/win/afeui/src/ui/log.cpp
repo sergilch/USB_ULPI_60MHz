@@ -13,7 +13,7 @@ namespace {
 class LogWindow : public Window {
 public:
     explicit LogWindow(const std::string& rl) : Window(rl + ":log", rl) {}
-    std::string title() const override { return role + ": Session Log"; }
+    std::string title() const override { return tr("win.log", {role}); }
     skin::Icon icon() const override { return skin::Icon::Log; }
     ImVec2 default_size() const override { return ImVec2(skin::px(680), skin::px(420)); }
 
@@ -30,27 +30,27 @@ public:
             if (skin::Checkbox(lab, &show_[i])) dirty_ = true;
         }
         ImGui::SameLine(0, skin::px(14));
-        if (skin::Checkbox("polls", &polls_)) dirty_ = true;
+        if (skin::Checkbox(tr("log.polls").c_str(), &polls_)) dirty_ = true;
         ImGui::SameLine(0, skin::px(14));
         ImGui::SetNextItemWidth(skin::px(150));
-        if (ImGui::InputTextWithHint("##find", "filter text", find_, sizeof find_)) dirty_ = true;
+        if (ImGui::InputTextWithHint("##find", tr("log.filter").c_str(), find_, sizeof find_)) dirty_ = true;
         ImGui::SameLine();
-        if (skin::Button("Clear")) {
+        if (skin::Button(tr("log.clear").c_str())) {
             app.board(role).clear_log();
             entries_.clear();
             dirty_ = true;
         }
         ImGui::SameLine();
-        if (skin::Button("Export...")) {
+        if (skin::Button(tr("log.export").c_str())) {
             App* ap = &app;
             auto rows = filtered();
             std::vector<LogEntry> copy;
             for (auto i : rows) copy.push_back(entries_[i]);
-            app.ask_path("Export log", app.opt.outdir + "/session_" + role + ".log", [ap, copy](const std::string& path) {
+            app.ask_path(tr("log.export_title"), app.opt.outdir + "/session_" + role + ".log", [ap, copy](const std::string& path) {
                 std::ofstream f(path);
                 for (const auto& e : copy)
-                    f << fmt("%12.6f %c %-4s %-24s %s\n", e.t, e.dir, e.block.c_str(), e.hex.c_str(), e.text.c_str());
-                if (!f) ap->message("Export log", "Cannot write " + path, skin::DlgIcon::Warn);
+                    f << cfmt("%12.6f %c %-4s %-24s %s\n", e.t, e.dir, e.block.c_str(), e.hex.c_str(), e.text.c_str());
+                if (!f) ap->message(tr("log.export_title"), tr("msg.cannot_write", {path}), skin::DlgIcon::Warn);
             });
         }
         if (dirty_) {
@@ -61,11 +61,11 @@ public:
         if (ImGui::BeginTable("##log", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV,
                               ImGui::GetContentRegionAvail())) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("t (s)", ImGuiTableColumnFlags_WidthFixed, skin::px(90));
+            ImGui::TableSetupColumn(tr("log.col_t").c_str(), ImGuiTableColumnFlags_WidthFixed, skin::px(90));
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, skin::px(14));
-            ImGui::TableSetupColumn("blk", ImGuiTableColumnFlags_WidthFixed, skin::px(34));
-            ImGui::TableSetupColumn("bytes", ImGuiTableColumnFlags_WidthFixed, skin::px(130));
-            ImGui::TableSetupColumn("meaning");
+            ImGui::TableSetupColumn(tr("log.col_blk").c_str(), ImGuiTableColumnFlags_WidthFixed, skin::px(34));
+            ImGui::TableSetupColumn(tr("log.col_bytes").c_str(), ImGuiTableColumnFlags_WidthFixed, skin::px(130));
+            ImGui::TableSetupColumn(tr("col.meaning").c_str());
             ImGui::TableHeadersRow();
             ImGuiListClipper clip;
             clip.Begin(static_cast<int>(rows_.size()));

@@ -27,12 +27,17 @@
 #include <thread>
 #include <vector>
 
+#include "afe/lang.hpp"
 #include "afe/blocks.hpp"
 #include "afe/emulator.hpp"
 #include "afe/protocol.hpp"
 #include "afe/session.hpp"
 
 namespace afeui {
+
+using afe::tr;
+using afe::tr_n;
+using afe::tx;
 
 struct LogEntry {
     double t = 0;       // board clock (s)
@@ -140,6 +145,7 @@ public:
     std::vector<LogEntry> log_since(std::size_t& pos) const;   // pos: index of the next entry
     std::size_t log_size() const;
     void clear_log();
+    void note(const std::string& text);   // an info line in the session log (any thread)
     void pump(int polls = 1);   // synchronous mode
     bool idle() const;
 

@@ -44,15 +44,14 @@ public:
             for (const auto& [k, v] : meta.as_object()) meta_.emplace_back(k, v.is_string() ? v.as_string() : afe::jsonable_text(v));
         analyse();
     }
-    std::string title() const override { return (role.empty() ? "" : role + ": ") + "Capture " + name_; }
+    std::string title() const override { return (role.empty() ? "" : role + ": ") + tr("win.capture", {name_}); }
     skin::Icon icon() const override { return skin::Icon::Capture; }
     ImVec2 default_size() const override { return ImVec2(skin::px(760), skin::px(560)); }
 
     void body(App& app) override {
-        ImGui::TextUnformatted(fmt("%zu words, %.1f us, trigger %s, pre %s, taps M %s / S %s", words_.size(),
-                                   static_cast<double>(n_samples_) * afe::rxdecode::SAMPLE_NS / 1e3,
-                                   afe::rxdecode::meta_get(meta_, "trig", "?").c_str(), afe::rxdecode::meta_get(meta_, "pre", "?").c_str(),
-                                   afe::rxdecode::meta_get(meta_, "tap_m", "?").c_str(), afe::rxdecode::meta_get(meta_, "tap_s", "?").c_str())
+        ImGui::TextUnformatted(tr("cap.head", {words_.size(), static_cast<double>(n_samples_) * afe::rxdecode::SAMPLE_NS / 1e3,
+                                               afe::rxdecode::meta_get(meta_, "trig", "?"), afe::rxdecode::meta_get(meta_, "pre", "?"),
+                                               afe::rxdecode::meta_get(meta_, "tap_m", "?"), afe::rxdecode::meta_get(meta_, "tap_s", "?")})
                                    .c_str());
         ImGui::SameLine();
         if (skin::Radio("HS", !fsls_)) {
@@ -67,42 +66,42 @@ public:
         ImGui::SameLine();
         expect_ui(app);
         ImGui::SameLine();
-        if (skin::Button("Save...")) {
+        if (skin::Button(tr("cap.save").c_str())) {
             auto w = words_;
             auto m = meta_;
             App* ap = &app;
-            app.ask_path("Save capture", app.capture_dir() + "/capture.txt", [ap, w, m](const std::string& path) {
+            app.ask_path(tr("cap.save_title"), app.capture_dir() + "/capture.txt", [ap, w, m](const std::string& path) {
                 try {
                     afe::rxdecode::save(path, w, m);
                 } catch (const std::exception& e) {
-                    ap->message("Save capture", e.what(), skin::DlgIcon::Warn);
+                    ap->message(tr("cap.save_title"), e.what(), skin::DlgIcon::Warn);
                 }
             });
         }
         // ---- summary line: X5 / X7 / X-1 skew
         const skin::Palette& p = skin::pal();
         int good = static_cast<int>(std::count_if(packets_.begin(), packets_.end(), [](const auto& k) { return afe::rxdecode::good(k); }));
-        ImGui::TextUnformatted(fmt("%zu packets, %d decoded ok", packets_.size(), good).c_str());
+        ImGui::TextUnformatted(tr("cap.packets", {packets_.size(), good}).c_str());
         if (cmp_) {
             ImGui::SameLine(0, skin::px(16));
             bool ok = cmp_->bit_errors == 0 && cmp_->decoded == cmp_->found && cmp_->found > 0;
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ok ? p.accent_ok : p.accent_bad), "vs %s: %d found, %d decoded, %d bit errors",
-                               exp_name_.c_str(), cmp_->found, cmp_->decoded, cmp_->bit_errors);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(ok ? p.accent_ok : p.accent_bad), "%s",
+                               tr("cap.vs", {exp_name_, cmp_->found, cmp_->decoded, cmp_->bit_errors}).c_str());
         }
         if (inter_.skew_ps) {
             ImGui::SameLine(0, skin::px(16));
-            ImGui::TextUnformatted(fmt("skew %.0f ps", *inter_.skew_ps).c_str());
+            ImGui::TextUnformatted(tr("cap.skew", {*inter_.skew_ps}).c_str());
         }
         if (ImGui::BeginTabBar("##cap")) {
-            if (ImGui::BeginTabItem("Waveform (X6)")) {
+            if (ImGui::BeginTabItem((tr("cap.tab_wave") + "###wave").c_str())) {
                 waveform();
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem(fmt("Packets (%zu)", packets_.size()).c_str())) {
+            if (ImGui::BeginTabItem((tr("cap.tab_packets", {packets_.size()}) + "###packets").c_str())) {
                 packets();
                 ImGui::EndTabItem();
             }
-            if (!fsls_ && ImGui::BeginTabItem("Digital eye (X12)")) {
+            if (!fsls_ && ImGui::BeginTabItem((tr("cap.tab_eye") + "###eye").c_str())) {
                 eye();
                 ImGui::EndTabItem();
             }
@@ -141,13 +140,12 @@ private:
     }
 
     void waveform() {
-        ImGui::TextUnformatted(fmt("cursor 1 %.2f ns   cursor 2 %.2f ns   delta %.2f ns (%.2f HS bits)", c1_, c2_, c2_ - c1_,
-                                   (c2_ - c1_) / (1e3 / 480.0)).c_str());
+        ImGui::TextUnformatted(tr("cap.cursors", {c1_, c2_, c2_ - c1_, (c2_ - c1_) / (1e3 / 480.0)}).c_str());
         if (!error_.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(skin::pal().accent_bad), "%s", error_.c_str());
         if (ImPlot::BeginPlot("##wave", ImVec2(-1, -1), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
             static const double ticks[] = {0.5, 2.5, 4.5};
             static const char* labels[] = {"DISC_A", "SQUELCH_A", "RX_OUT"};
-            ImPlot::SetupAxes("t (ns)", nullptr, 0, ImPlotAxisFlags_Lock | ImPlotAxisFlags_NoGridLines);
+            ImPlot::SetupAxes(tr("cap.t_ns").c_str(), nullptr, 0, ImPlotAxisFlags_Lock | ImPlotAxisFlags_NoGridLines);
             ImPlot::SetupAxisTicks(ImAxis_Y1, ticks, 3, labels);
             ImPlot::SetupAxisLimits(ImAxis_Y1, -0.5, 6.0, ImPlotCond_Always);
             double total = static_cast<double>(n_samples_) * afe::rxdecode::SAMPLE_NS;
@@ -170,7 +168,7 @@ private:
                 bool ok = afe::rxdecode::good(k);
                 ImVec4 c = ImGui::ColorConvertU32ToFloat4(ok ? skin::pal().accent_ok : skin::pal().accent_bad);
                 ImPlot::Annotation(k.t_ns, 5.6, c, ImVec2(0, 0), false, "%s %s", k.pid.value_or("?").c_str(), ok ? "" : k.status.c_str());
-                if (!ok) ImPlot::TagX(k.t_ns, c, "err");
+                if (!ok) ImPlot::TagX(k.t_ns, c, "%s", tr("cap.err").c_str());
             }
             ImPlot::DragLineX(1, &c1_, ImVec4(0.5f, 0, 0.5f, 1), skin::px(1));
             ImPlot::DragLineX(2, &c2_, ImVec4(0, 0.5f, 0.5f, 1), skin::px(1));
@@ -180,13 +178,15 @@ private:
 
     void packets() {
         if (cmp_) {
-            ImGui::TextUnformatted(fmt("X7 against %s: expected %d, found %d, decoded %d, in order %s, bit errors %d", exp_name_.c_str(), cmp_->expected,
-                                       cmp_->found, cmp_->decoded, cmp_->in_order ? "yes" : "no", cmp_->bit_errors).c_str());
+            ImGui::TextUnformatted(tr("cap.x7", {exp_name_, cmp_->expected, cmp_->found, cmp_->decoded, tr(cmp_->in_order ? "dlg.yes" : "dlg.no"),
+                                                 cmp_->bit_errors}).c_str());
         }
         ImGui::PushFont(skin::fonts().mono);
         if (ImGui::BeginTable("##pk", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY, ImGui::GetContentRegionAvail())) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            for (const char* h : {"#", "t (ns)", "bits", "PID", "status", "t_on/off ns", "bytes"}) ImGui::TableSetupColumn(h);
+            // tr-keys: cap.col_n cap.t_ns cap.col_bits cap.col_pid cap.col_status cap.col_onoff log.col_bytes
+            for (const char* h : {"cap.col_n", "cap.t_ns", "cap.col_bits", "cap.col_pid", "cap.col_status", "cap.col_onoff", "log.col_bytes"})
+                ImGui::TableSetupColumn(tr(h).c_str());
             ImGui::TableHeadersRow();
             for (std::size_t i = 0; i < packets_.size(); ++i) {
                 const auto& k = packets_[i];
@@ -195,7 +195,7 @@ private:
                 ImGui::TableNextColumn();
                 ImGui::Text("%zu", i);
                 ImGui::TableNextColumn();
-                ImGui::Text("%.1f", k.t_ns);
+                ImGui::TextUnformatted(fmt("%.1f", k.t_ns).c_str());
                 ImGui::TableNextColumn();
                 ImGui::Text("%d", k.bits);
                 ImGui::TableNextColumn();
@@ -217,13 +217,13 @@ private:
     }
 
     void eye() {
-        ImGui::TextUnformatted(fmt("%d edges, UI %.1f ps, peak-peak %s ps, rms %s ps", eye_.edges, eye_.ui_ps,
-                                   eye_.pp_ps ? fmt("%.0f", *eye_.pp_ps).c_str() : "-", eye_.rms_ps ? fmt("%.1f", *eye_.rms_ps).c_str() : "-")
+        ImGui::TextUnformatted(tr("cap.eye", {eye_.edges, eye_.ui_ps, eye_.pp_ps ? fmt("%.0f", *eye_.pp_ps) : std::string("-"),
+                                              eye_.rms_ps ? fmt("%.1f", *eye_.rms_ps) : std::string("-")})
                                    .c_str());
         if (inter_.odd_fraction)
-            ImGui::TextUnformatted(fmt("interleave: odd fraction %.3f, skew %s ps, TAP_S estimate %s", *inter_.odd_fraction,
-                                       inter_.skew_ps ? fmt("%.0f", *inter_.skew_ps).c_str() : "-",
-                                       inter_.tap_s_estimate ? fmt("%.1f", *inter_.tap_s_estimate).c_str() : "-").c_str());
+            ImGui::TextUnformatted(tr("cap.interleave", {*inter_.odd_fraction, inter_.skew_ps ? fmt("%.0f", *inter_.skew_ps) : std::string("-"),
+                                                         inter_.tap_s_estimate ? fmt("%.1f", *inter_.tap_s_estimate) : std::string("-")})
+                                       .c_str());
         if (eye_.hist.empty()) return;
         std::vector<double> x, y;
         double bins = static_cast<double>(eye_.hist.size());
@@ -231,8 +231,8 @@ private:
             x.push_back((static_cast<double>(i) + 0.5) / bins * eye_.ui_ps);
             y.push_back(eye_.hist[i]);
         }
-        if (ImPlot::BeginPlot("Edge positions in the UI", ImVec2(-1, -1), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
-            ImPlot::SetupAxes("ps in the UI", "edges", ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+        if (ImPlot::BeginPlot((tr("cap.eye_plot") + "###eye").c_str(), ImVec2(-1, -1), ImPlotFlags_NoMenus | ImPlotFlags_NoLegend)) {
+            ImPlot::SetupAxes(tr("cap.eye_x").c_str(), tr("cap.eye_y").c_str(), ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
             ImPlot::PlotBars("edges", x.data(), y.data(), static_cast<int>(x.size()), eye_.ui_ps / bins * 0.9, plot_spec());
             ImPlot::EndPlot();
         }
@@ -253,7 +253,10 @@ private:
     std::shared_ptr<std::pair<std::string, std::vector<afe::usb::Bytes>>> exp_file_;   // filled by the file dialog
 
     void expect_ui(App& app) {
-        static const char* names[] = {"Test_Packet", "TX buffer A", "TX buffer B", "file...", "none"};
+        // tr-keys: cap.exp_buf_a cap.exp_buf_b cap.exp_file cap.exp_none
+        static const char* keys[] = {"", "cap.exp_buf_a", "cap.exp_buf_b", "cap.exp_file", "cap.exp_none"};
+        std::string names[5];
+        for (int i = 0; i < 5; ++i) names[i] = *keys[i] ? tr(keys[i]) : std::string("Test_Packet");
         if (exp_file_ && !exp_file_->first.empty()) {   // a file was chosen (the dialog may answer later)
             exp_src_ = 3;
             exp_name_ = exp_file_->first;
@@ -262,24 +265,23 @@ private:
             analyse();
         }
         ImGui::SetNextItemWidth(skin::px(130));
-        if (!ImGui::BeginCombo("expect", exp_src_ == 3 ? exp_name_.c_str() : names[exp_src_])) return;
+        if (!ImGui::BeginCombo(tr("cap.expect").c_str(), exp_src_ == 3 ? exp_name_.c_str() : names[exp_src_].c_str())) return;
         for (int i = 0; i < 5; ++i) {
-            if (!skin::Selectable(names[i], i == exp_src_)) continue;
+            if (!skin::Selectable(names[i].c_str(), i == exp_src_)) continue;
             if (i == 1 || i == 2) {
                 const auto& buf = app.snapshot(i == 1 ? "A" : "B").tx_buffer;
                 if (buf.empty()) {
-                    app.message("X7 compare", fmt("Board %s has no user buffer loaded in this session (packet editor, T2).", i == 1 ? "A" : "B"),
-                                skin::DlgIcon::Info);
+                    app.message(tr("cap.x7_title"), tr("cap.no_buffer", {i == 1 ? "A" : "B"}), skin::DlgIcon::Info);
                     continue;
                 }
                 expected_ = {afe::usb::Bytes(buf.begin(), buf.end())};
-                exp_name_ = fmt("TX buffer %s", i == 1 ? "A" : "B");
+                exp_name_ = names[i];
             } else if (i == 3) {
                 // one packet per line as hex bytes (PID .. CRC); '#' starts a comment
                 auto slot = std::make_shared<std::pair<std::string, std::vector<afe::usb::Bytes>>>();
                 exp_file_ = slot;
                 App* ap = &app;
-                app.ask_path("Open expected packets", app.opt.outdir + "/expected.txt", [slot, ap](const std::string& path) {
+                app.ask_path(tr("cap.open_expected"), app.opt.outdir + "/expected.txt", [slot, ap](const std::string& path) {
                     std::ifstream f(path);
                     std::vector<afe::usb::Bytes> pk;
                     for (std::string line; std::getline(f, line);) {
@@ -290,12 +292,12 @@ private:
                         try {
                             pk.push_back(afe::from_hex(line));
                         } catch (const std::exception& e) {
-                            ap->message("X7 compare", path + ": " + e.what(), skin::DlgIcon::Warn);
+                            ap->message(tr("cap.x7_title"), path + ": " + e.what(), skin::DlgIcon::Warn);
                             return;
                         }
                     }
                     if (pk.empty()) {
-                        ap->message("X7 compare", "No packets in " + path, skin::DlgIcon::Warn);
+                        ap->message(tr("cap.x7_title"), tr("cap.no_packets", {path}), skin::DlgIcon::Warn);
                         return;
                     }
                     slot->second = std::move(pk);

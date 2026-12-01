@@ -1470,4 +1470,40 @@ Json integrity_check(Session& s, const Json* reference, std::vector<std::string>
     return out;
 }
 
+// ---------------------------------------------------------------- Q4 calibrated defaults
+ResultPtr apply_calibration(Session& s, const std::vector<std::string>& blocks) {
+    auto r = s.new_result("Q4", "calibrated defaults", std::nullopt, Json::object(), {"key", "block", "register", "value"});
+    struct Item {
+        const char *key, *block, *reg;
+        double scale;   // DB value -> register value
+    };
+    static const Item items[] = {
+        {"rx.v_sq_code", "RX", "DAC_SQ", 1},        {"rx.v_disc_code", "RX", "DAC_DC", 1}, {"rx.tap_s", "RX", "TAP_S", 1},
+        {"pll.v480_V", "PLL", "VTUNE_SET", 1000},   {"cdr.va_480_mV", "CDR", "V_A", 1},    {"cdr.idly_centre", "CDR", "IDLY", 1},
+    };
+    int n = 0;
+    for (const auto& blk : blocks) {
+        for (const auto& it : items) {
+            if (blk != it.block) continue;
+            auto v = s.cal.get_double(it.key);
+            if (!v) continue;
+            long code = std::lrint(*v * it.scale);
+            if (blk == "RX") {
+                s.rx().write(it.reg, static_cast<std::uint32_t>(std::clamp(code, 0L, std::string(it.reg) == "TAP_S" ? 31L : 4095L)), true);
+            } else if (blk == "PLL") {
+                s.pll().set("DAC", {{"VTUNE_SET", static_cast<std::int64_t>(std::clamp(code, 0L, 4095L))}}, true);
+            } else if (std::string(it.reg) == "V_A") {
+                s.cdr().set_va(static_cast<int>(std::clamp(code, 0L, 4095L)));
+            } else {
+                s.cdr().set_idly(static_cast<int>(std::clamp(code, 0L, 31L)));
+            }
+            r->add({Json(it.key), Json(blk), Json(it.reg), Json(static_cast<long long>(code))});
+            ++n;
+        }
+    }
+    if (!n) r->note("no calibrated value for these blocks");
+    r->derive("written", n);
+    return r;
+}
+
 }  // namespace afe

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <vector>
 
+#include "afe/lang.hpp"
 #include "imgui_internal.h"
 #include "misc/freetype/imgui_freetype.h"
 
@@ -844,11 +845,11 @@ bool MdiBegin(const char* title, bool* open, MdiState& st, ImVec2 default_pos, I
     if (BoxButton(ImGui::GetID("min"), mn, 1)) st.minimized = true;
     if (BoxButton(ImGui::GetID("max"), mx, st.maximized ? 3 : 2)) st.maximized = !st.maximized;
     if (ImGui::BeginPopup("sysmenu")) {
-        if (MenuItem("Restore", nullptr, false, st.maximized)) st.maximized = false;
-        if (MenuItem("Minimize")) st.minimized = true;
-        if (MenuItem("Maximize", nullptr, false, !st.maximized)) st.maximized = true;
+        if (MenuItem(afe::tr("sys.restore").c_str(), nullptr, false, st.maximized)) st.maximized = false;
+        if (MenuItem(afe::tr("sys.minimize").c_str())) st.minimized = true;
+        if (MenuItem(afe::tr("sys.maximize").c_str(), nullptr, false, !st.maximized)) st.maximized = true;
         ImGui::Separator();
-        if (MenuItem("Close", "Ctrl+F4", false, open != nullptr) && open) *open = false;
+        if (MenuItem(afe::tr("dlg.close").c_str(), "Ctrl+F4", false, open != nullptr) && open) *open = false;
         ImGui::EndPopup();
     }
     ImGui::PopID();

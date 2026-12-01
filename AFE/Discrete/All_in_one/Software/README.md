@@ -14,6 +14,7 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | S3 bring-up on the real boards | open (waits for the boards) |
 | S4 C++ core `afecore` | **done**: full port; 41 GoogleTest tests; byte-exact parity with the prototype on 12 golden scenarios (replay and C++ emulator), including procedures and two boards |
 | S5 C++ UI `afeui` | **done** (Linux-verified part): MDI application with the Windows 3.11 and modern skins, all section 3.1–3.7 functions (D10 newly added to the core: 42 core tests); skin review = 10 reference screenshots compared pixel-exact by `run_checks.sh`; threaded worker tests (also clean under ASan / UBSan / TSan). The Win32 / Direct3D 11 program `afebench.exe` is written but not yet compiled (no Windows toolchain here) |
+| S6 localization, runner, reports, calibration, help | **done** (Linux-verified part): EN / RU with run-time switch and pseudo-language, `shared/check_lang.py` clean; procedure runner window; HTML reports (run, result, Y9) in either language, also `afereport`; calibration window with apply; WinHelp-style help (F1). 53 core tests, 14 reference shots |
 
 ## Layout
 
@@ -51,12 +52,15 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | `win/afecore/tests/regmap_static_test.cpp` | Compile-time checks of the generated header |
 | `win/third_party/` | Dear ImGui 1.91.9, ImPlot, FreeType 2.13.3, stb_image_write: fetched by CMake at pinned SHA256s; `LICENSES.md` (copied next to `afebench.exe`) |
 | `win/afeui/src/app/` | `App` (frame, menus, status bar, dialogs: connect C1 / C2 / C10 / C11, profiles C8, function parameters, operator prompts C4 / [M], About), `BoardWorker` (one thread per board: job queue, polling, shadows C5, reconnect C2, log C9, integrity C12), shared block-view helpers |
-| `win/afeui/src/ui/` | Windows: TX / RX / PLL / CDR blocks, packet editor (T2), register console (R1–R5), session log (C9), status dashboard (C6 / C7 / C11 identify / C12), capture viewer (X5–X7, X12), results with plots, the Main / Procedures groups and the function list |
+| `win/afeui/src/ui/` | Windows: procedure runner (Q1), calibration DB (Q4), help viewer, TX / RX / PLL / CDR blocks, packet editor (T2), register console (R1–R5), session log (C9), status dashboard (C6 / C7 / C11 identify / C12), capture viewer (X5–X7, X12), results with plots, the Main / Procedures groups and the function list |
 | `win/afeui/src/skin/` | The two skins: palette, fonts, 3.11 widgets (bevel buttons, cross checkboxes, group boxes, lamps), MDI chrome, dialogs, pixel icons |
 | `win/afeui/src/platform/` | `main_win32.cpp` (`afebench.exe`: Win32 + D3D11, DPI, native file dialogs, `%APPDATA%` settings), `main_shots.cpp` (`afeui_shots`: headless scripted scenes), `softraster.*` (CPU rasterizer + PNG I/O for the shots) |
 | `win/afeui/shots/` | Reference screenshots of the skin review (`afeui_shots --update win/afeui/shots` after a deliberate UI change; look at them first) |
 | `win/afeui/tests/` | GoogleTest: the board worker in threaded mode (connect, poll, job order, errors, cancel, shutdown) |
 | `shared/fonts/` | Noto Sans Regular / Bold, Noto Sans Mono (SIL OFL 1.1, `OFL.txt`) |
+| `shared/lang/` | `en.json` / `ru.json` (UI texts, limit and procedure texts, patterns of the core's texts, plural rule, decimal separator) and `<code>/help/*.md` help pages |
+| `shared/check_lang.py` | Language check: keys used in `win/` vs `en.json`, every language complete, placeholders, the core's texts covered, help pages, UTF-8 (prints the key to add for a new text) |
+| `win/afecore/.../lang.hpp`, `report.hpp`, `tools/afereport.cpp` | `afe::Lang` (`tr`, `tr_n`, `tx`, number format, pseudo-language) and the HTML reports (run, result, Y9; SVG plots); `afereport --lang ru file.json` |
 
 ## Commands
 
@@ -74,6 +78,8 @@ build/win/afeui/afeui_tests                                     # threaded board
 build/win/afeui/afeui_shots --out build/shots --compare win/afeui/shots   # skin review: SHOTS OK / SHOTS DIFFER
 build/win/afeui/afeui_shots --out build/shots --scene pll_311   # one scene, PNG in build/shots
 build/win/afeui/afeui_shots --out build/shots --update win/afeui/shots    # accept new reference shots
+python3 shared/check_lang.py                                    # language files complete (LANG CHECK PASSED)
+build/win/afecore/afereport --lang ru results/runs/board_bringup_*.json   # HTML report beside the JSON
 cmake -S win -B build/win -DAFE_BUILD_UI=OFF                    # core only (no downloads)
 ```
 

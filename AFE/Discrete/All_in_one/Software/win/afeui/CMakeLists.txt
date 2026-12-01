@@ -20,10 +20,11 @@ if(WIN32)
   target_link_libraries(afebench PRIVATE afeui_lib imgui_win32 comdlg32 shell32 ole32)
   target_compile_definitions(afebench PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_compile_options(afebench PRIVATE ${AFE_WARN})
-  # installed copy: afebench.exe with shared\ (fonts, JSON) beside it
+  # installed copy: afebench.exe with shared\ (fonts, JSON, languages and help) beside it
   add_custom_command(TARGET afebench POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFE_SOFTWARE_DIR}/shared/fonts $<TARGET_FILE_DIR:afebench>/shared/fonts
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFE_SOFTWARE_DIR}/shared/json $<TARGET_FILE_DIR:afebench>/shared/json
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFE_SOFTWARE_DIR}/shared/lang $<TARGET_FILE_DIR:afebench>/shared/lang
     COMMAND ${CMAKE_COMMAND} -E copy ${AFE_SOFTWARE_DIR}/win/third_party/LICENSES.md $<TARGET_FILE_DIR:afebench>/LICENSES.md)
 endif()
 

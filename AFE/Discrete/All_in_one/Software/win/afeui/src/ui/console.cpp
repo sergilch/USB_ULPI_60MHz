@@ -14,12 +14,12 @@ namespace afeui::ui {
 
 namespace {
 
-const char* access_name(afe::regmap::Access a) {
+std::string access_name(afe::regmap::Access a) {
     switch (a) {
     case afe::regmap::Access::RW: return "RW";
     case afe::regmap::Access::RO: return "RO";
     case afe::regmap::Access::WO: return "WO";
-    case afe::regmap::Access::Pulse: return "action";
+    case afe::regmap::Access::Pulse: return tr("con.action");
     }
     return "?";
 }
@@ -44,14 +44,14 @@ std::vector<std::uint32_t> parse_nums(std::istringstream& in) {
 class Console : public Window {
 public:
     explicit Console(const std::string& rl) : Window(rl + ":console", rl), term_(std::make_shared<Term>()) {}
-    std::string title() const override { return role + ": Register Console"; }
+    std::string title() const override { return tr("win.console", {role}); }
     skin::Icon icon() const override { return skin::Icon::Console; }
     ImVec2 default_size() const override { return ImVec2(skin::px(700), skin::px(600)); }
 
     void body(App& app) override {
         const BoardSnapshot& s = app.snapshot(role);
         if (block_.empty()) block_ = s.block.empty() ? "TX" : s.block;
-        ImGui::TextUnformatted("Block:");
+        ImGui::TextUnformatted(tr("con.block").c_str());
         ImGui::SameLine();
         for (const char* b : afe::emu::AioBoard::ORDER) {
             std::string label = std::string(b) + (s.block == b ? " *" : "");
@@ -61,17 +61,17 @@ public:
             }
             ImGui::SameLine();
         }
-        skin::Checkbox("read back", &verify_);
+        skin::Checkbox(tr("con.read_back").c_str(), &verify_);
         if (ImGui::BeginTabBar("##console")) {
-            if (ImGui::BeginTabItem("Registers (R1, R2)")) {
+            if (ImGui::BeginTabItem((tr("con.tab_regs") + "###regs").c_str())) {
                 registers(app, s);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Terminal (R3)")) {
+            if (ImGui::BeginTabItem((tr("con.tab_term") + "###term").c_str())) {
                 terminal(app, s);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Watch (R4)")) {
+            if (ImGui::BeginTabItem((tr("con.tab_watch") + "###watch").c_str())) {
                 watch(app, s);
                 ImGui::EndTabItem();
             }
@@ -88,9 +88,9 @@ private:
         float h = ImGui::GetContentRegionAvail().y;
         ImGui::BeginChild("##regs", ImVec2(skin::px(250), h), ImGuiChildFlags_Borders);
         if (ImGui::BeginTable("##reglist", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY)) {
-            ImGui::TableSetupColumn("addr", ImGuiTableColumnFlags_WidthFixed);
-            ImGui::TableSetupColumn("register");
-            ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn(tr("con.col_addr").c_str(), ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn(tr("col.register").c_str());
+            ImGui::TableSetupColumn(tr("col.value").c_str(), ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableHeadersRow();
             for (const auto& r : rb.registers) {
                 std::string n(r.name);
@@ -119,16 +119,16 @@ private:
         bool live = s.live(block_);
         auto val = s.reg(block_, sel_);
         ImGui::PushFont(skin::fonts().bold);
-        ImGui::TextUnformatted(fmt("%s  %02Xh  %d bit  %s", std::string(R->name).c_str(), R->addr, R->width, access_name(R->access)).c_str());
+        ImGui::TextUnformatted(tr("con.reg_head", {std::string(R->name), hex(R->addr, 2), R->width, access_name(R->access)}).c_str());
         ImGui::PopFont();
         if (!R->doc.empty()) ImGui::TextWrapped("%s", std::string(R->doc).c_str());
-        if (R->has_reset) ImGui::TextUnformatted(("reset " + hex(R->reset, R->nbytes() * 2) + "h").c_str());
+        if (R->has_reset) ImGui::TextUnformatted(tr("con.reset", {hex(R->reset, R->nbytes() * 2)}).c_str());
         if (ImGui::BeginTable("##flds", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
-            ImGui::TableSetupColumn("field");
-            ImGui::TableSetupColumn("bits", ImGuiTableColumnFlags_WidthFixed);
-            ImGui::TableSetupColumn("acc", ImGuiTableColumnFlags_WidthFixed);
-            ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthFixed, skin::px(150));
-            ImGui::TableSetupColumn("meaning");
+            ImGui::TableSetupColumn(tr("con.col_field").c_str());
+            ImGui::TableSetupColumn(tr("con.col_bits").c_str(), ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn(tr("con.col_acc").c_str(), ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn(tr("col.value").c_str(), ImGuiTableColumnFlags_WidthFixed, skin::px(150));
+            ImGui::TableSetupColumn(tr("col.meaning").c_str());
             ImGui::TableHeadersRow();
             for (const auto& f : R->fields) {
                 std::string fn(f.name);
@@ -139,12 +139,12 @@ private:
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(f.msb == f.lsb ? fmt("%d", f.msb).c_str() : fmt("%d:%d", f.msb, f.lsb).c_str());
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(access_name(f.access));
+                ImGui::TextUnformatted(access_name(f.access).c_str());
                 ImGui::TableNextColumn();
                 std::uint32_t fv = val ? f.get(*val) : 0;
                 ImGui::PushID(fn.c_str());
                 if (f.access == afe::regmap::Access::Pulse) {
-                    if (skin::Button("pulse", ImVec2(0, 0), false, live)) {
+                    if (skin::Button(tr("con.pulse").c_str(), ImVec2(0, 0), false, live)) {
                         std::string b = block_, r = sel_;
                         app.board(role).post(b + ": pulse " + r + "." + fn, [b, r, fn](BoardCtx& c) { c.s().driver(b).pulse(r, fn); });
                     }
@@ -175,31 +175,31 @@ private:
         }
         ImGui::Separator();
         // raw value of the register (R2)
-        ImGui::TextUnformatted("Raw value (hex):");
+        ImGui::TextUnformatted(tr("con.raw").c_str());
         ImGui::SameLine();
         ImGui::SetNextItemWidth(skin::px(110));
         bool enter = ImGui::InputText("##raw", raw_, sizeof raw_, ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
         bool wr = R->access != afe::regmap::Access::RO;
-        if ((skin::Button("Write", ImVec2(0, 0), false, live && wr) || (enter && live && wr)) && *raw_) {
+        if ((skin::Button(tr("con.write").c_str(), ImVec2(0, 0), false, live && wr) || (enter && live && wr)) && *raw_) {
             std::uint32_t x = static_cast<std::uint32_t>(std::strtoul(raw_, nullptr, 16));
             std::string b = block_, r = sel_;
             bool ver = verify_ && R->access == afe::regmap::Access::RW;
             app.board(role).post(b + ": " + r + " = " + hex(x, 2) + "h", [b, r, x, ver](BoardCtx& c) { c.s().driver(b).write(r, x, ver); });
         }
         ImGui::SameLine();
-        if (skin::Button("Read", ImVec2(0, 0), false, live)) {
+        if (skin::Button(tr("con.read").c_str(), ImVec2(0, 0), false, live)) {
             std::string b = block_, r = sel_;
-            app.board(role).post(b + ": read " + r, [b, r](BoardCtx& c) { c.s().driver(b).read({r}); });
+            app.board(role).post(tr("job.read", {b, r}), [b, r](BoardCtx& c) { c.s().driver(b).read({r}); });
         }
         ImGui::SameLine();
-        if (skin::Button("Watch", ImVec2(0, 0), false, true)) add_watch(block_, sel_);
+        if (skin::Button(tr("con.watch").c_str(), ImVec2(0, 0), false, true)) add_watch(block_, sel_);
         ImGui::Separator();
-        if (skin::Button("Reset values (R5)...", ImVec2(0, 0), false, s.connected())) app.run_function(role, "reset_check", afe::Json::object(), "R5 reset values");
+        if (skin::Button(tr("con.reset_values").c_str(), ImVec2(0, 0), false, s.connected())) app.run_function(role, "reset_check", afe::Json::object(), tr("job.reset_values"));
         ImGui::SameLine();
-        if (skin::Button("Read all", ImVec2(0, 0), false, live)) {
+        if (skin::Button(tr("con.read_all").c_str(), ImVec2(0, 0), false, live)) {
             std::string b = block_;
-            app.board(role).post(b + ": read all", [b](BoardCtx& c) { c.s().driver(b).read(); });
+            app.board(role).post(tr("job.read_all", {b}), [b](BoardCtx& c) { c.s().driver(b).read(); });
         }
         ImGui::EndChild();
     }
@@ -213,8 +213,7 @@ private:
     }
 
     void terminal(App& app, const BoardSnapshot& s) {
-        ImGui::TextWrapped("Board notation: W addr data | R addr [addr ...] | D off_words n_words (hex). "
-                           "Raw commands bypass the drivers; the shadows are not updated.");
+        ImGui::TextWrapped("%s", tr("con.term_help").c_str());
         float h = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - skin::px(4);
         ImGui::BeginChild("##term", ImVec2(0, h), ImGuiChildFlags_Borders);
         ImGui::PushFont(skin::fonts().mono);
@@ -231,7 +230,7 @@ private:
         ImGui::SetNextItemWidth(-skin::px(70));
         bool go = ImGui::InputText("##cmd", cmd_, sizeof cmd_, ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::SameLine();
-        go |= skin::Button("Send", ImVec2(skin::px(64), 0), true, s.connected());
+        go |= skin::Button(tr("con.send").c_str(), ImVec2(skin::px(64), 0), true, s.connected());
         if (go && *cmd_ && s.connected()) {
             std::string line = cmd_;
             cmd_[0] = 0;
@@ -265,7 +264,7 @@ private:
                         t->add(o);
                     }
                 } else {
-                    t->add("  ? use W addr data | R addr .. | D off n");
+                    t->add("  " + tr("con.term_usage"));
                 }
             });
         }
@@ -279,13 +278,12 @@ private:
 
     void watch(App& app, const BoardSnapshot& s) {
         (void)app;
-        if (watch_.empty()) ImGui::TextWrapped("Add registers with \"Watch\" on the Registers tab. They are read with the "
-                                               "poll of the selected block.");
+        if (watch_.empty()) ImGui::TextWrapped("%s", tr("con.watch_help").c_str());
         if (ImGui::BeginTable("##watch", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
-            ImGui::TableSetupColumn("register");
-            ImGui::TableSetupColumn("value");
-            ImGui::TableSetupColumn("previous");
-            ImGui::TableSetupColumn("changed");
+            ImGui::TableSetupColumn(tr("col.register").c_str());
+            ImGui::TableSetupColumn(tr("col.value").c_str());
+            ImGui::TableSetupColumn(tr("con.col_prev").c_str());
+            ImGui::TableSetupColumn(tr("con.col_changed").c_str());
             ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableHeadersRow();
             int del = -1;
@@ -312,7 +310,7 @@ private:
                 ImGui::TextUnformatted(w.t_change > -1e8 ? fmt("%Xh", w.prev).c_str() : "");
                 ImGui::PopFont();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(w.t_change > -1e8 ? fmt("%.1f s ago", s.t_now - w.t_change).c_str() : "");
+                ImGui::TextUnformatted(w.t_change > -1e8 ? tr("con.ago", {s.t_now - w.t_change}).c_str() : "");
                 ImGui::TableNextColumn();
                 ImGui::PushID(static_cast<int>(i));
                 if (skin::Button("x", ImVec2(skin::px(24), 0))) del = static_cast<int>(i);

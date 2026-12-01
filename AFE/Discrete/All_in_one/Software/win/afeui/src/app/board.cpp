@@ -16,10 +16,10 @@ double wall_time() {
 
 std::string link_state_name(LinkState s) {
     switch (s) {
-    case LinkState::Closed: return "closed";
-    case LinkState::Opening: return "opening";
-    case LinkState::Open: return "open";
-    case LinkState::Lost: return "lost";
+    case LinkState::Closed: return tr("link.closed");
+    case LinkState::Opening: return tr("link.opening");
+    case LinkState::Open: return tr("link.open");
+    case LinkState::Lost: return tr("link.lost");
     }
     return "?";
 }
@@ -82,7 +82,7 @@ public:
         parse_in(r);
         if (r.size() < n) {
             LogEntry e = entry('E');
-            e.text = "timeout: " + std::to_string(r.size()) + " of " + std::to_string(n) + " bytes";
+            e.text = tr("log.timeout", {r.size(), n});
             w_.add_log(std::move(e));
         }
         return r;
@@ -149,14 +149,14 @@ private:
                 unsigned off = d[i + 1] | (d[i + 2] << 8), n = d[i + 3] | (d[i + 4] << 8);
                 LogEntry e = entry('D');
                 e.hex = "D " + hex2(d[i + 1]) + " " + hex2(d[i + 2]) + " " + hex2(d[i + 3]) + " " + hex2(d[i + 4]);
-                e.text = "dump words " + std::to_string(off) + " .. " + std::to_string(off + n - 1);
+                e.text = tr("log.dump", {off, off + n - 1});
                 w_.add_log(std::move(e));
                 dump_left_ += 4u * n;
                 i += 5;
             } else {
                 LogEntry e = entry('E');
                 e.hex = hexs(afe::Bytes(d.begin() + static_cast<long>(i), d.end()));
-                e.text = "unframed bytes";
+                e.text = tr("log.unframed");
                 w_.add_log(std::move(e));
                 break;
             }
@@ -185,7 +185,7 @@ private:
             if (k == 0) {
                 LogEntry e = entry('E');
                 e.hex = hexs(afe::Bytes(r.begin() + static_cast<long>(i), r.end()));
-                e.text = "unexpected bytes";
+                e.text = tr("log.unexpected");
                 w_.add_log(std::move(e));
             }
         }
@@ -214,7 +214,7 @@ public:
         {
             std::lock_guard<std::mutex> lk(w_.m_);
             w_.snap_.prompt = Prompt{Prompt::Kind::Switch, ++w_.prompt_seq_, block, "",
-                                     "Set SW1:SW0 = " + std::to_string(b.sw >> 1) + std::to_string(b.sw & 1) + " (" + block + ")",
+                                     tr("prompt.switch", {std::to_string(b.sw >> 1) + std::to_string(b.sw & 1), block}),
                                      ""};
             w_.snap_.generation++;
         }
@@ -428,6 +428,16 @@ void BoardWorker::clear_log() {
     log_.clear();
 }
 
+void BoardWorker::note(const std::string& text) {
+    LogEntry e;
+    {
+        std::lock_guard<std::mutex> lk(m_);
+        if (!log_.empty()) e.t = log_.back().t;   // the board clock is the worker's
+    }
+    e.text = text;
+    add_log(std::move(e));
+}
+
 void BoardWorker::add_log(LogEntry e) {
     std::lock_guard<std::mutex> lk(m_);
     log_.push_back(std::move(e));
@@ -493,7 +503,7 @@ void BoardWorker::run_item(Item& it) {
     try {
         it.job(ctx_);
     } catch (const afe::Cancelled& e) {
-        set_error(it.what + ": cancelled");
+        set_error(tr("err.cancelled", {it.what}));
         if (ctx_.session) {   // never leave a TX driving after an abort (SR14)
             try {
                 if (ctx_.link->read_id() == afe::regmap::block("TX").id) ctx_.session->driver_as<afe::TxDriver>("TX").idle();
@@ -503,7 +513,7 @@ void BoardWorker::run_item(Item& it) {
     } catch (const afe::BlockMismatch& e) {
         set_error(it.what + ": " + e.what());
     } catch (const afe::LinkError& e) {
-        set_error(it.what + ": link: " + e.what());
+        set_error(tr("err.link", {it.what, e.what()}));
     } catch (const afe::TransportError& e) {
         set_error(it.what + ": " + e.what());
         if (conn_.kind != Connection::Kind::Emulator) do_close(LinkState::Lost);
@@ -594,7 +604,7 @@ void BoardWorker::poll() {
     } catch (const std::exception& e) {
         in_poll_ = false;
         if (++poll_errors_ >= 3 && conn_.kind != Connection::Kind::Emulator) {
-            set_error(std::string("link lost: ") + e.what());
+            set_error(tr("err.link_lost", {e.what()}));
             do_close(LinkState::Lost);
         } else if (poll_errors_ == 1) {
             try {
@@ -637,7 +647,7 @@ void BoardWorker::do_connect() {
         std::lock_guard<std::mutex> lk(m_);
         c = conn_;
         serial = snap_.serial;
-        snap_.port = c.kind == Connection::Kind::Emulator ? "emulator" : c.port;
+        snap_.port = c.kind == Connection::Kind::Emulator ? tr("link.emulator") : c.port;
         snap_.baud = c.baud;
         snap_.emulator = c.kind == Connection::Kind::Emulator;
         snap_.link = LinkState::Opening;
@@ -658,12 +668,12 @@ void BoardWorker::do_connect() {
             break;
         case Connection::Kind::Tcp: {
             auto colon = c.port.rfind(':');
-            if (colon == std::string::npos) throw afe::TransportError("TCP address must be host:port");
+            if (colon == std::string::npos) throw afe::TransportError(tr("err.tcp_address"));
             ctx_.raw = std::make_unique<afe::TcpTransport>(c.port.substr(0, colon), std::stoi(c.port.substr(colon + 1)), c.baud);
             break;
         }
         case Connection::Kind::None:
-            throw afe::TransportError("no connection chosen");
+            throw afe::TransportError(tr("err.no_connection"));
         }
         ctx_.lt = std::make_unique<LogTransport>(*ctx_.raw, *this);
         ctx_.link = std::make_unique<afe::Link>(*ctx_.lt);

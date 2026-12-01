@@ -19,5 +19,10 @@ std::unique_ptr<Window> make_capture(const std::string& role, const std::vector<
 std::unique_ptr<Window> make_result(const std::string& role, const afe::ResultPtr& r, int seq);  // results.cpp
 std::unique_ptr<Window> make_group_main();                                                      // groups.cpp
 std::unique_ptr<Window> make_group_procedures();                                                // groups.cpp
+std::unique_ptr<Window> make_help(const std::string& page);                                     // help.cpp (S6)
+void help_go(Window* help, const std::string& page);                                            // help.cpp
+std::unique_ptr<Window> make_runner(const std::string& role, const std::string& pid);           // runner.cpp (Q1, S6)
+std::unique_ptr<Window> make_calibration(const std::string& role);                              // calib.cpp (Q4, S6)
+ImU32 verdict_color(const std::string& v);                                                      // runner.cpp
 
 }  // namespace afeui::ui

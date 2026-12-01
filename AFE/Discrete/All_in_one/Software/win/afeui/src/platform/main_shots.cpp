@@ -196,6 +196,58 @@ std::vector<Scene> scenes() {
                      close_groups(app);
                      place(app, "A:TX", 8, 8, 600, 560);
                  }});
+    // S6: the procedure runner (Q1) with the TX bring-up list
+    s.push_back({"runner_311", K::Win311, 1, 1024, 768, [=](App& app) {
+                     connect_a(app);
+                     app.open_runner("A", "tx_bringup");
+                 },
+                 [](App& app) {
+                     close_groups(app);
+                     if (auto* r = first(app, "A:run:")) place(app, r->id, 8, 8, 1000, 700);
+                 }});
+    // S6: Russian - calibration database (Q4) and the help viewer
+    s.push_back({"calib_ru", K::Win311, 1, 1024, 768, [=](App& app) {
+                     app.request_lang("ru");
+                     connect_a(app);
+                     app.board("A").post("calibration", [](afeui::BoardCtx& c) {
+                         const std::string T0 = "2026-12-01T09:00:00+00:00";   // fixed: the shot must not change
+                         c.s().cal.set("rx.sq_ratio", afe::Json(0.512), "X-2", T0);
+                         c.s().cal.set("rx.v_sq_code", afe::Json(1324), "X-2", T0);
+                         c.s().cal.set("pll.v480_V", afe::Json(3.05), "P5", T0);
+                         c.s().cal.set("cdr.va_480_mV", afe::Json(2650), "D5", T0);
+                         c.s().cal.set("pll.v480_V", afe::Json(3.07), "operator", "2026-12-01T10:20:00+00:00");
+                     });
+                     app.open_calibration("A");
+                 },
+                 [](App& app) {
+                     close_groups(app);
+                     place(app, "A:calib", 8, 8, 640, 440);
+                     app.open_help("calibration");
+                 },
+                 6,
+                 [](App& app) { place(app, "help", 420, 260, 596, 450); }});
+    // S6: Russian TX block (decimal comma, Cyrillic in the font atlas)
+    s.push_back({"tx_ru", K::Win311, 1, 1024, 768, [=](App& app) {
+                     app.request_lang("ru");
+                     connect_a(app);
+                     app.open_block("A", "TX");
+                 },
+                 [](App& app) {
+                     place(app, "group:main", 8, 8, 430, 260);
+                     place(app, "group:procedures", 8, 276, 430, 210);
+                     place(app, "A:TX", 450, 8, 566, 690);
+                 }});
+    // S6: pseudo-language - every text longer and bracketed: clipped layouts show
+    s.push_back({"main_qps", K::Win311, 1, 1024, 768, [=](App& app) {
+                     app.request_lang("qps");
+                     connect_a(app);
+                     app.open_block("A", "TX");
+                 },
+                 [](App& app) {
+                     place(app, "group:main", 8, 8, 430, 260);
+                     place(app, "group:procedures", 8, 276, 430, 210);
+                     place(app, "A:TX", 450, 8, 566, 690);
+                 }});
     return s;
 }
 
