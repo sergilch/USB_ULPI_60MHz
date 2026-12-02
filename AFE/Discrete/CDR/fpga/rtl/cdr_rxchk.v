@@ -70,6 +70,7 @@ module cdr_rxchk #(
     // ---------------- decoder ----------------
     wire       e0, e1, e2, e3;
     wire [9:0] d0, d1, d2, d3;
+    reg  [7:0] act;                  // receiver active per bit (declared before its use in u_dec)
     usb_rx_decoder8 #(.ZMIN_HS(4), .ZMIN_FS(4)) u_dec (
         .clk60(clk), .rst_n(rst_n), .hs(1'b1), .s_en(8'hFF), .s_lvl(w), .s_se0(8'h00),
         .s_act(act), .buf_afull(1'b0),
@@ -81,7 +82,6 @@ module cdr_rxchk #(
     reg [5:0]  zr;                   // zero run carried (saturates at 63)
     reg [5:0]  orr;                  // run of bits without a transition (saturates at 63)
     reg [5:0]  ot;
-    reg [7:0]  act;
     reg [5:0]  cpz [0:7];            // first candidate zero run of the last ticks
     reg [7:0]  cpv;
     reg [5:0]  zt, ct;
