@@ -109,11 +109,12 @@ create_generated_clock -name clk60_gen -source [get_ports clk_bit_a_p] -divide_b
 
 # ---- clock domain crossings ----
 # PLL block: the 60 <-> 480 boundary of usb_clk_gen transfers on ld (E4), as in
-# constraints/usb_phy.sdc of the PHY (multicycle 4 / 3).
-set_multicycle_path -setup 4 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
-set_multicycle_path -hold  3 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
-set_multicycle_path -setup 4 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen] -end
-set_multicycle_path -hold  3 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen] -end
+# constraints/usb_phy.sdc of the PHY (multicycle 4 / 3).  Always counted in
+# clk_bit_a cycles (4 = 8.33 ns): -end towards clk_bit_a, -start from it.
+set_multicycle_path -setup -end   4 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
+set_multicycle_path -hold  -end   3 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
+set_multicycle_path -setup -start 4 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen]
+set_multicycle_path -hold  -start 3 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen]
 # Everything else between the groups goes through 2-FF synchronisers, toggle
 # handshakes, Gray-coded counters or the RX capture BRAM (read after `done`).
 #   sys:  MMCM 240 / 200 / 60 MHz (TX OSERDESE2 CLK / CLKDIV are synchronous)
