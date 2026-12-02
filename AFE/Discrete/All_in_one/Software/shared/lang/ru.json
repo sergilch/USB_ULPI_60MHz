@@ -444,6 +444,7 @@
   "limit.usb.fsls.vcrs": "напряжение точки пересечения FS / LS",
   "limit.usb.hs.rate_ppm": "скорость данных HS относительно 480 Мбит/с",
   "limit.usb.hs.thsf": "дифференциальное время спада HS 10-90 %",
+  "limit.usb.hs.mask_hits": "точки глазковой диаграммы HS внутри маски или за её пиковыми линиями",
   "limit.usb.hs.thsr": "дифференциальное время нарастания HS 10-90 %",
   "limit.usb.hs.vchirpj": "chirp J (дифференциально)",
   "limit.usb.hs.vchirpk": "chirp K (дифференциально)",

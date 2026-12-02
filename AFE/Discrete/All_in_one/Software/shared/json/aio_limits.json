@@ -75,6 +75,13 @@
    "min": 500,
    "src": "USB3320 T4-6 THSF"
   },
+  "usb.hs.mask_hits": {
+   "desc": "HS eye points inside the mask or beyond its peak lines",
+   "unit": "count",
+   "kind": "limit",
+   "max": 0,
+   "src": "USB 2.0 7.1.2.2"
+  },
   "usb.hs.zhsdrv": {
    "desc": "HS / FS driver output impedance",
    "unit": "ohm",

@@ -23,6 +23,10 @@ REGISTERS (the block the switches select answers)
     watch REG ... [--interval 0.2] [-n 0]   poll, mark changes (C3 / R4)
     reset-check [BLOCK ...]            RW registers against their reset values (R5)
     profile save|apply|diff|check FILE [--blocks TX RX ...]   (C8, C12)
+OSCILLOSCOPE RUNS (E7; needs numpy)
+    scope-run eye|amp|lead|fs|ls [--folder DIR] [--bw HZ] [--load 50] [--svg F]
+                                       TX runs, the operator saves each acquisition as CSV
+                                       into DIR; PORT emu: a simulated scope
 FUNCTIONS (section 3 of SOFTWARE_PLAN.md; results as JSON / CSV in --out)
     functions                          list them with their parameters
     run ID [key=value ...]             e.g. run P5 step=100, run D9 dwell=0.2, run X-2
@@ -43,6 +47,11 @@ OFFLINE
     boards [assign ...]                see TWO BOARDS
     ports [--all]                      USB serial adapters with type and USB location (C1)
     decode FILE [--expect test_packet|prbs7:N|HEX ...] [--speed HS|FS|LS]   decode a capture (X5, X7, X12)
+    scope hs FILE.csv ... [--template 1] [--load 50] [--bw 2.5e9] [--svg eye.svg]   HS eye (E1, E3-E5)
+    scope fsls FILE.csv [--speed FS|LS]   FS / LS edges, crossover, EOP (E6)
+    scope study [--svg-dir DIR]        what different scopes would report (needs numpy)
+    scope compare REF.csv B.csv [--svg overlay.svg]   eyes against each other (E8); a
+                                       Transmitter/sim wave.txt works too (near end)
     serve-emu [--tcp 5555] [--sw N]    run an emulated board as a TCP server (real time)
 
 Examples:
@@ -89,7 +98,7 @@ FUNCTIONS = {
     "D9": (sweeps.cdr_bathtub, "bathtub / eye scan"),
     "R5": (lambda s, names=None: procedure.ACTIONS["reset_check"](s, names), "reset values"),
 }
-NO_PORT = ("ports", "functions", "procedures", "decode", "tx-packet-offline", "boards")
+NO_PORT = ("ports", "functions", "procedures", "decode", "tx-packet-offline", "boards", "scope")
 BOARDS_JSON = "boards.json"
 
 
@@ -248,9 +257,129 @@ def build_packet(a):
     raise SystemExit("tx-packet: --template, --token, --sof, --data or --raw")
 
 
+def scope_cmd(argv):
+    """oscilloscope files (SOFTWARE_PLAN.md 3.10)"""
+    try:
+        from afebench.scope import draw, fsls, hs, runs, study, waveform
+    except ImportError as e:
+        raise SystemExit("the scope module needs numpy (pip install numpy): %s" % e)
+    ap = argparse.ArgumentParser(prog="afebench_cli.py scope")
+    sub = ap.add_subparsers(dest="what", required=True)
+    for name in ("hs", "fsls"):
+        p = sub.add_parser(name)
+        p.add_argument("files", nargs="+" if name == "hs" else 1)
+        p.add_argument("--dp", help="channel name of D+ (default: first)")
+        p.add_argument("--dm", help="channel name of D- (default: second)")
+        p.add_argument("--skew-ps", type=float, default=0.0, help="D- arrives this much later than D+ (fixture, cables)")
+        p.add_argument("--board", default=None, help="board serial number")
+        if name == "hs":
+            p.add_argument("--diff", help="channel of a differential probe")
+            p.add_argument("--template", default="1", choices=sorted(hs.masks()))
+            p.add_argument("--load", type=float, help="scope input resistance per wire when it is the far-end load, e.g. 50")
+            p.add_argument("--bw", type=float, help="scope + probe bandwidth in Hz")
+            p.add_argument("--svg", help="write the eye diagram")
+        else:
+            p.add_argument("--speed", choices=("FS", "LS"), default="FS")
+    p = sub.add_parser("compare")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--template", default="1", choices=sorted(hs.masks()))
+    p.add_argument("--load", type=float, help="scope input resistance per wire (not applied to wave.txt)")
+    p.add_argument("--svg", help="write the first two eyes as an overlay (blue, orange)")
+    p = sub.add_parser("study")
+    p.add_argument("--svg-dir")
+    for q in sub.choices.values():
+        q.add_argument("--out", help="results directory (JSON / CSV)")
+        q.add_argument("--json", action="store_true")
+    a = ap.parse_args(argv)
+    if a.what == "study":
+        r, eyes = study.run()
+        if a.svg_dir:
+            os.makedirs(a.svg_dir, exist_ok=True)
+            for s, pks in eyes.items():
+                with open(os.path.join(a.svg_dir, re.sub(r"\W+", "_", s) + ".svg"), "w", encoding="utf-8") as f:
+                    f.write(draw.eye_svg(pks, 1, s))
+    elif a.what == "compare":
+        try:
+            eyes = []
+            for x in a.files:
+                if os.path.basename(x) == "wave.txt":
+                    name = os.path.basename(os.path.dirname(os.path.abspath(x)))
+                    eyes.append((name, hs.packets(waveform.load_spice(x, "np", "nm"))))
+                else:
+                    k = hs.load_factor(a.load) if a.load else 1.0
+                    eyes.append((os.path.basename(x), hs.packets(waveform.load_csv(x).scaled(k))))
+        except (waveform.WaveformError, OSError, ValueError) as e:
+            raise SystemExit("scope: %s" % e)
+        r = runs.compare(eyes, a.template)
+        if a.svg and len(eyes) > 1 and eyes[0][1] and eyes[1][1]:
+            with open(a.svg, "w", encoding="utf-8") as f:
+                f.write(draw.eye_svg(eyes[0][1], a.template, "%s (blue), %s (orange)" % (eyes[0][0], eyes[1][0]),
+                                     second=eyes[1][1]))
+    else:
+        try:
+            wfs = [waveform.load_csv(x) for x in a.files]
+            if a.skew_ps:
+                wfs = [w.deskewed(a.dm or list(w.ch)[1], a.skew_ps * 1e-12) if len(w.ch) > 1 else w for w in wfs]
+            if a.what == "hs":
+                r, pks = hs.analyse(wfs, a.template, a.load, a.bw, board=a.board, dp=a.dp, dm=a.dm, diff=a.diff)
+                if a.svg and pks:
+                    with open(a.svg, "w", encoding="utf-8") as f:
+                        f.write(draw.eye_svg(pks, a.template, "HS eye %s" % (a.board or "")))
+            else:
+                r = fsls.analyse(wfs[0], a.speed, board=a.board, dp=a.dp, dm=a.dm)
+        except (waveform.WaveformError, OSError, KeyError) as e:
+            raise SystemExit("scope: %s" % e)
+    if a.out:
+        r.save(a.out)
+    if a.json:
+        print(json.dumps(r.to_dict(), indent=1))
+        return 0 if r.passed else 1
+    print(r.summary())
+    if r.rows:
+        print("  " + "  ".join("%13s" % c for c in r.columns))
+        for row in r.rows:
+            print("  " + "  ".join("%13s" % ("%.1f" % v if isinstance(v, float) else v) for v in row))
+    return 0 if r.passed else 1
+
+
+def cmd_scope_run(sess, a):
+    """E7 on a connected board"""
+    try:
+        from afebench.scope import draw, driver, runs, waveform
+    except ImportError as e:
+        raise SystemExit("the scope module needs numpy (pip install numpy): %s" % e)
+    t = sess.link.t
+    t = getattr(t, "inner", t)                             # --log wraps the transport
+    if a.folder:
+        if not os.path.isdir(a.folder):
+            raise SystemExit("scope: no folder %s" % a.folder)
+        scope = driver.FolderScope(a.folder, ConsoleOperator(), a.bw, a.load)
+    elif isinstance(t, EmulatorTransport):
+        scope = driver.SimScope(t.board)
+    else:
+        raise SystemExit("scope-run on a real board needs --folder DIR (no live scope driver yet)")
+    n = {} if a.n is None else {"acquisitions": a.n}
+    try:
+        if a.what == "eye":
+            r, pks = runs.eye(sess, scope, **n)
+            if a.svg and pks:
+                with open(a.svg, "w", encoding="utf-8") as f:
+                    f.write(draw.eye_svg(pks, 1, "HS eye %s" % sess.board_label))
+            return r
+        if a.what == "amp":
+            return runs.amp_sweep(sess, scope, **n)
+        if a.what == "lead":
+            return runs.lead_lag_sweep(sess, scope, **n)
+        return runs.fsls_run(sess, scope, a.what.upper())
+    except waveform.WaveformError as e:
+        raise SystemExit("scope: %s" % e)
+
+
 def offline(argv):
     """commands without a port: ports, functions, procedures, decode, tx-packet"""
     cmd = argv[0]
+    if cmd == "scope":
+        return scope_cmd(argv[1:])
     if cmd == "ports":
         ps = general.list_ports()
         if "--all" not in argv:
@@ -396,6 +525,13 @@ def main(argv=None):
     s = sp.add_parser("run")
     s.add_argument("func")
     s.add_argument("params", nargs="*")
+    s = sp.add_parser("scope-run")
+    s.add_argument("what", choices=("eye", "amp", "lead", "fs", "ls"))
+    s.add_argument("--folder", help="the operator saves each acquisition as CSV here")
+    s.add_argument("--bw", type=float, help="scope + probe bandwidth in Hz")
+    s.add_argument("--load", type=float, help="scope input resistance per wire when it is the far-end load")
+    s.add_argument("--svg")
+    s.add_argument("-n", type=int, help="acquisitions per point")
     s = sp.add_parser("preset")
     s.add_argument("name", choices=blocks.TxDriver.PRESETS)
     s = sp.add_parser("capture")
@@ -492,6 +628,12 @@ def main(argv=None):
             if fid not in FUNCTIONS:
                 raise SystemExit("unknown function %s; see: afebench_cli.py functions" % a.func)
             res = FUNCTIONS[fid][0](sess, **parse_kv(a.params))
+            path = sess.finish(res)
+            print(json.dumps(res.to_dict(), indent=1) if a.json else res.summary())
+            print("-> %s" % path, file=sys.stderr)
+            rc = 1 if res.verdict == "fail" else 0
+        elif a.cmd == "scope-run":
+            res = cmd_scope_run(sess, a)
             path = sess.finish(res)
             print(json.dumps(res.to_dict(), indent=1) if a.json else res.summary())
             print("-> %s" % path, file=sys.stderr)

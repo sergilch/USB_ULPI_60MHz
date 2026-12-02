@@ -28,6 +28,7 @@ limits:
   usb.hs.vchirpk: {desc: "chirp K (differential)", unit: mV, kind: limit, min: -900, max: -500, src: "USB3320 T4-5 VCHIRPK"}
   usb.hs.thsr:    {desc: "HS differential rise time 10-90 %", unit: ps, kind: limit, min: 500, src: "USB3320 T4-6 THSR"}
   usb.hs.thsf:    {desc: "HS differential fall time 10-90 %", unit: ps, kind: limit, min: 500, src: "USB3320 T4-6 THSF"}
+  usb.hs.mask_hits: {desc: "HS eye points inside the mask or beyond its peak lines", unit: count, kind: limit, max: 0, src: "USB 2.0 7.1.2.2"}
   usb.hs.zhsdrv:  {desc: "HS / FS driver output impedance", unit: ohm, kind: limit, min: 40.5, max: 49.5, typ: 45, src: "USB3320 T4-5 ZHSDRV"}
   usb.fs.tfr:     {desc: "FS rise time (50 pF)", unit: ns, kind: limit, min: 4, max: 20, src: "USB3320 T4-6 TFR"}
   usb.fs.tff:     {desc: "FS fall time (50 pF)", unit: ns, kind: limit, min: 4, max: 20, src: "USB3320 T4-6 TFF"}

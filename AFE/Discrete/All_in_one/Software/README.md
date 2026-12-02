@@ -15,6 +15,7 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | S4 C++ core `afecore` | **done**: full port; 41 GoogleTest tests; byte-exact parity with the prototype on 12 golden scenarios (replay and C++ emulator), including procedures and two boards |
 | S5 C++ UI `afeui` | **done** (Linux-verified part): MDI application with the Windows 3.11 and modern skins, all section 3.1–3.7 functions (D10 newly added to the core: 42 core tests); skin review = 10 reference screenshots compared pixel-exact by `run_checks.sh`; threaded worker tests (also clean under ASan / UBSan / TSan). The Win32 / Direct3D 11 program `afebench.exe` is written but not yet compiled (no Windows toolchain here) |
 | S6 localization, runner, reports, calibration, help | **done** (Linux-verified part): EN / RU with run-time switch and pseudo-language, `shared/check_lang.py` clean; procedure runner window; HTML reports (run, result, Y9) in either language, also `afereport`; calibration window with apply; WinHelp-style help (F1). 53 core tests, 14 reference shots |
+| S8 oscilloscope module | **in progress**: Python part done except the live driver (CSV import, HS eye with mask test, HS and FS / LS measurements, automated TX runs with any scope through a folder, overlays, scope comparison); open: live driver, C++ |
 
 ## Layout
 
@@ -41,6 +42,7 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | `proto/tests/` | Prototype tests: limits, transport, protocol with fault injection, emulator conformance, packets and decoder parity, functions on good and bad emulated boards, procedures, CLI |
 | `proto/afebench/bench.py` | Two boards: roles A / B, TX interlock, identify, role map `boards.json` by USB location (C11) |
 | `proto/afebench/cable.py` | Cable tests Y1–Y8 and the two-board report Y9 |
+| `proto/afebench/scope/`, `shared/scope/` | Oscilloscope module (numpy): `afebench_cli.py scope hs / fsls / compare / study`, `PORT scope-run ...`; HS eye templates (plan 3.10, 11.6) |
 | `shared/procedures/` | Step lists of the bring-up procedures (T9, X11, P10, D11, board X-5) |
 | `shared/limits/aio_limits.yaml` | Test limits with sources (board docs §10, USB3320 datasheet tables) |
 | `shared/json/`, `shared/gen_json.py` | JSON copies of the limits and procedures for the C++ core (`--check`: out of date?) |
@@ -55,6 +57,7 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | `win/afeui/src/ui/` | Windows: procedure runner (Q1), calibration DB (Q4), help viewer, TX / RX / PLL / CDR blocks, packet editor (T2), register console (R1–R5), session log (C9), status dashboard (C6 / C7 / C11 identify / C12), capture viewer (X5–X7, X12), results with plots, the Main / Procedures groups and the function list |
 | `win/afeui/src/skin/` | The two skins: palette, fonts, 3.11 widgets (bevel buttons, cross checkboxes, group boxes, lamps), MDI chrome, dialogs, pixel icons |
 | `win/afeui/src/platform/` | `main_win32.cpp` (`afebench.exe`: Win32 + D3D11, DPI, native file dialogs, `%APPDATA%` settings), `main_shots.cpp` (`afeui_shots`: headless scripted scenes), `softraster.*` (CPU rasterizer + PNG I/O for the shots) |
+| `win/afeui/res/` | Program icon of `afebench.exe`: `make_icon.py` draws `afebench.ico`, `afebench.rc` links it |
 | `win/afeui/shots/` | Reference screenshots of the skin review (`afeui_shots --update win/afeui/shots` after a deliberate UI change; look at them first) |
 | `win/afeui/tests/` | GoogleTest: the board worker in threaded mode (connect, poll, job order, errors, cancel, shutdown) |
 | `shared/fonts/` | Noto Sans Regular / Bold, Noto Sans Mono (SIL OFL 1.1, `OFL.txt`) |
