@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "afe/emulator.hpp"
+#include "afe/protocol.hpp"
 
 namespace afe::emu {
 
@@ -102,6 +103,7 @@ ByteDevice::Reply RegFile::rx_byte(std::uint8_t b, double t) {
         std::uint32_t w = model ? model->dump_word(off + i) : 0;
         for (int k = 0; k < 4; ++k) out.push_back(static_cast<std::uint8_t>((w >> (8 * k)) & 0xFF));
     }
+    dcrc_ = crc16_ccitt(crc16_ccitt(0xFFFF, args_.data(), args_.size()), out.data(), out.size());
     auto items = reply(out, t, true);
     if (!items.empty()) d_busy_until = items.back().first;
     return items;
@@ -125,6 +127,8 @@ std::uint8_t RegFile::read(std::uint8_t addr, double t) {
     if (!r || r->access == regmap::Access::WO) return 0;
     std::size_t i = static_cast<std::size_t>(r - block.registers.data());
     if (r->access == regmap::Access::RW) return static_cast<std::uint8_t>((store_[i] >> (8 * k)) & 0xFF);
+    if ((r->name == "DUMP_CRC" || r->name == "FEAT") && model && model->board.faults.old_fw) return 0;
+    if (r->name == "DUMP_CRC") return static_cast<std::uint8_t>((dcrc_ >> (8 * k)) & 0xFF);
     if (r->has_const) return static_cast<std::uint8_t>((r->konst >> (8 * k)) & 0xFF);
     if (r->latched) {
         if (k == 0) {
@@ -280,6 +284,7 @@ AioBoard::AioBoard(int sw_, BoardParams params, std::string name_, double baud_)
     : name(std::move(name_)), p(params), rng(params.seed), baud(baud_), bt(10.0 / baud_), tx(*this), rx(*this),
       pll(*this), cdr(*this), tx_regs(regmap::block("TX"), &tx, baud_), rx_regs(regmap::block("RX"), &rx, baud_),
       pll_regs(regmap::block("PLL"), &pll, baud_), cdr_regs(regmap::block("CDR"), &cdr, baud_), sw(sw_), sel(sw_) {
+    sw_l_ = sw;
     tx.regs = &tx_regs;
     rx.regs = &rx_regs;
     pll.regs = &pll_regs;
@@ -316,9 +321,15 @@ void AioBoard::schedule(double tp, std::function<void()> fn) {
 }
 
 void AioBoard::update_select(double tt) {
-    if (sel != sw) {
+    if (sel != sw || sw_l_ != sw) {
         double quiet_from = std::max({t_sw, last_rx_end, last_tx_end});
-        if (tt - quiet_from >= SETTLE_S) sel = sw;
+        if (tt - quiet_from >= SETTLE_S) {
+            if (!ovr_ || sw != sw_l_) {
+                sel = sw;
+                ovr_ = false;
+            }
+            sw_l_ = sw;
+        }
     }
 }
 
@@ -337,8 +348,24 @@ void AioBoard::advance(double tt) {
     t = std::max(t, tt);
 }
 
+// aio_uart_sel: 53h A5h 30h+k / 2Dh, each byte started at a frame boundary
+void AioBoard::select_byte(std::uint8_t b, bool idle) {
+    const bool last = idle && ss_ == 2;
+    ss_ = !idle ? 0 : b == 0x53 ? 1 : (ss_ == 1 && b == 0xA5) ? 2 : 0;
+    if (last && b >= 0x30 && b <= 0x33) {
+        sel = b & 3;
+        ovr_ = true;
+    } else if (last && b == 0x2D) {
+        ovr_ = false;
+    }
+}
+
 ByteDevice::Reply AioBoard::rx_byte(std::uint8_t b, double tt) {
     double t_start = tt - bt;
+    if (!faults.old_fw && t_start - last_rx_end > CMD_TIMEOUT_S) {   // command timeout (FW-3)
+        ss_ = 0;
+        for (RegFile* r : {&tx_regs, &rx_regs, &pll_regs, &cdr_regs}) r->cmd_reset();
+    }
     while (!pending.empty() && pending.front().first <= t_start) {
         auto [tp, fn] = pending.front();
         pending.erase(pending.begin());
@@ -351,7 +378,9 @@ ByteDevice::Reply AioBoard::rx_byte(std::uint8_t b, double tt) {
     if (faults.random_writes) noise_writes(tt);
     RegFile& blk = regs_of(selected());
     bool was_dump_busy = tt < blk.d_busy_until;
+    const bool idle = blk.cmd_idle() && t_start >= blk.d_busy_until;
     Reply out = blk.rx_byte(b, tt);
+    if (!faults.old_fw) select_byte(b, idle);
     if (!out.empty() && !was_dump_busy && out.size() > 1) {
         ++dump_count;
         if (faults.dump_drop_at >= 0) {

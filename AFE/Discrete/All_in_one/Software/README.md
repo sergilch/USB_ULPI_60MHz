@@ -10,6 +10,7 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | S1 transport, protocol, drivers, emulator, CLI | **done**: emulator conformant with the RTL-checked operation lists |
 | S2 functions, cross-block tests, procedures, results | **done**: every section-3 function runs from the CLI against the emulator; the full board procedure passes there; 110 prototype tests |
 | FW-6 `uart_rxd` pull-up | XDC done (`../fpga/gen_xdc.py`); takes effect with the next bitstream |
+| FW-1 block select over the UART, FW-3 command timeout, FW-7 dump CRC | **done** in RTL, Python and C++ (`tb_aio_fpga_top` PASSED); active with the next bitstream, older bitstreams keep working with the switches |
 | S2b two boards on a cable | **done**: TX interlock, port roles by USB location, cable model, Y1–Y9 against two emulated boards; 127 prototype tests |
 | S3 bring-up on the real boards | open (waits for the boards) |
 | S4 C++ core `afecore` | **done**: full port; 41 GoogleTest tests; byte-exact parity with the prototype on 12 golden scenarios (replay and C++ emulator), including procedures and two boards |
@@ -130,5 +131,5 @@ The checks need `python3` with PyYAML; `iverilog` / `vvp` and `g++` are optional
 ## Hardware notes (details in SOFTWARE_PLAN.md section 1.3)
 
 - CH340 adapter on PMOD JA: JA2 (FPGA TXD) → adapter RXD, JA3 (FPGA RXD) ← adapter TXD, GND. **Set the adapter to 3.3 V I/O** and leave its VCC unconnected.
-- Block select: SW1:SW0 = 00 TX, 01 RX, 10 PLL, 11 CDR. Register 00h returns T / R / P / C.
+- Block select: the software selects the block over the UART (FW-1; `select TX|RX|PLL|CDR|switches` in the CLI). With an older bitstream it asks for SW1:SW0 = 00 TX, 01 RX, 10 PLL, 11 CDR. Moving the switches always takes over. Register 00h returns T / R / P / C.
 - 921600 Bd 8N1. `W addr data` (no reply), `R addr` → data, RX `D off n` → n 32-bit words.

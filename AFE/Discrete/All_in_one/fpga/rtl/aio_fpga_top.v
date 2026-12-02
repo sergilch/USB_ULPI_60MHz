@@ -21,6 +21,7 @@
 //   gclk      Y9, 100 MHz oscillator (bank 13)
 //   btn_rst   BTNC: MMCM reset, all blocks reset (active high)
 //   sw[1:0]   SW1:SW0 select the block on the UART: 00 TX, 01 RX, 10 PLL, 11 CDR
+//             (53h A5h 30h+k on the UART overrides them, aio_glue.v)
 //   uart_*    PmodUSBUART on JA (bank 13, 3.3 V): the ZedBoard's own USB-UART
 //             is wired to the PS (MIO48 / 49), not to the PL.  All four blocks
 //             run at BAUD (921600; the TX board's default was 115200).
@@ -53,7 +54,8 @@ module aio_fpga_top #(
     parameter integer AW       = 13,          // RX capture depth 2^AW words
     parameter integer PLL_FW   = 14,
     parameter integer CDR_FW   = 20,
-    parameter integer SETTLE_W = 16           // UART select settling, 2^SETTLE_W clk cycles
+    parameter integer SETTLE_W = 16,          // UART select settling, 2^SETTLE_W clk cycles
+    parameter integer TO_W     = 20           // UART command timeout, 2^TO_W clk cycles (17.5 ms)
 ) (
     // ZedBoard
     input  wire       gclk,
@@ -165,10 +167,11 @@ module aio_fpga_top #(
 
     // ---------------- UART block select ----------------
     wire [1:0] sel;
-    wire [3:0] rxd_k, txd_k;
-    aio_uart_sel #(.SETTLE_W(SETTLE_W)) u_usel (
+    wire [3:0] rxd_k, txd_k, cmd_idle;
+    wire       cmd_rst;
+    aio_uart_sel #(.SETTLE_W(SETTLE_W), .TO_W(TO_W), .BAUD(BAUD)) u_usel (
         .clk(clk), .rst_n(rst_n), .sw(sw), .uart_rxd(uart_rxd), .uart_txd(uart_txd),
-        .sel(sel), .rxd_k(rxd_k), .txd_k(txd_k));
+        .sel(sel), .rxd_k(rxd_k), .txd_k(txd_k), .cmd_idle(cmd_idle), .cmd_rst(cmd_rst));
 
     // ---------------- shared SPI ----------------
     wire [3:0] gnt, act, cs_pin, sck_k, sdi_k;
@@ -182,6 +185,7 @@ module aio_fpga_top #(
     aio_tx_blk #(.BAUD(BAUD)) u_tx (
         .clk60(clk), .clk240(clk240), .rst_n(rst_n), .locked(locked),
         .uart_rxd(rxd_k[0]), .uart_txd(txd_k[0]),
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle[0]),
         .spi_gnt(gnt[0]), .spi_act(act[0]), .spi_cs(cs_pin[0]),
         .tx_in_p_p(tx_in_p_p), .tx_in_p_n(tx_in_p_n), .tx_in_n_p(tx_in_n_p), .tx_in_n_n(tx_in_n_n),
         .tx_en(tx_en), .fs_oe_a(fs_oe), .fs_dat_a(fs_dat), .fs_se0_a(fs_se0), .fs_ls_a(fs_ls),
@@ -195,6 +199,7 @@ module aio_fpga_top #(
         .clk(clk), .clk480(clk480), .clkdiv(clkdiv), .rst_n(rst_n), .locked(locked),
         .idly_rdy(idly_rdy),
         .uart_rxd(rxd_k[1]), .uart_txd(txd_k[1]),
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle[1]),
         .spi_gnt(gnt[1]), .spi_act(act[1]), .spi_cs(cs_pin[1]),
         .rx_out_p(rx_out_p), .rx_out_n(rx_out_n), .squelch_a(squelch_a), .disc_a(disc_a),
         .vbus_det(vbus_det), .rx_en(rx_en),
@@ -204,6 +209,7 @@ module aio_fpga_top #(
     aio_pll_blk #(.BAUD(BAUD), .FW(PLL_FW)) u_pll (
         .clk(clk), .rst_n(rst_n), .locked(locked),
         .uart_rxd(rxd_k[2]), .uart_txd(txd_k[2]),
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle[2]),
         .spi_gnt(gnt[2]), .spi_act(act[2]), .spi_cs(cs_pin[2]),
         .clk_bit_a_p(clk_bit_a_p), .clk_bit_a_n(clk_bit_a_n),
         .clk60_a_p(clk60_a_p), .clk60_a_n(clk60_a_n), .ref_dig(ref_dig), .muxout(muxout),
@@ -217,6 +223,7 @@ module aio_fpga_top #(
     aio_cdr_blk #(.BAUD(BAUD), .FW(CDR_FW)) u_cdr (
         .clk(clk), .clk240(clk240), .rst_n(rst_n), .locked(locked), .idly_rdy(idly_rdy),
         .uart_rxd(rxd_k[3]), .uart_txd(txd_k[3]),
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle[3]),
         .spi_gnt(gnt[3]), .spi_act(act[3]), .spi_cs(cs_pin[3]),
         .clk_rx_p(clk_rx_p), .clk_rx_n(clk_rx_n), .hs_rxd_p(hs_rxd_p), .hs_rxd_n(hs_rxd_n),
         .dpat_p(dpat_p), .dpat_n(dpat_n),

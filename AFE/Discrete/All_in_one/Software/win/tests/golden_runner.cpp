@@ -156,6 +156,18 @@ Json Runner::op_inner(const Json& o) {
     if (k == "identify") return std::string(L.identify().name);
     if (k == "read_id") return static_cast<long long>(L.read_id());
     if (k == "resync") return static_cast<long long>(L.resync());
+    if (k == "select") return L.select(afe::regmap::block(o[1].as_string()));
+    if (k == "select_release") {
+        L.select_release();
+        return Json();
+    }
+    if (k == "raw") {   // bytes as they are, e.g. a cut frame
+        std::istringstream ss(o[1].as_string());
+        afe::Bytes out;
+        for (unsigned v; ss >> std::hex >> v;) out.push_back(static_cast<std::uint8_t>(v));
+        L.transport().write(out);
+        return Json();
+    }
     if (k == "stats") {
         const auto& s = L.stats();
         Json j = Json::object();
@@ -219,6 +231,7 @@ Json Runner::op_inner(const Json& o) {
             else if (n == "mute_until") f.mute_until = o[2].as_double();
             else if (n == "dump_drop_at") f.dump_drop_at = static_cast<long>(o[2].as_int());
             else if (n == "random_writes") f.random_writes = static_cast<int>(o[2].as_int());
+            else if (n == "old_fw") f.old_fw = o[2].as_bool();
             else if (n == "garbage") {
                 f.garbage.clear();
                 for (const auto& b : o[2].as_array()) f.garbage.push_back(static_cast<std::uint8_t>(b.as_int()));

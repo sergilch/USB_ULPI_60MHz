@@ -154,6 +154,16 @@ private:
                 w_.add_log(std::move(e));
                 dump_left_ += 4u * n;
                 i += 5;
+            } else if (c == afe::regmap::protocol::CMD_SELECT && i + 2 < d.size() &&
+                       d[i + 1] == afe::regmap::protocol::SELECT_MAGIC) {
+                std::string target = "SW1:SW0";
+                for (const char* n : {"TX", "RX", "PLL", "CDR"})
+                    if (d[i + 2] == afe::regmap::protocol::SELECT_BASE + afe::regmap::block(n).sw) target = n;
+                LogEntry e = entry('W');
+                e.hex = "S " + hex2(d[i + 1]) + " " + hex2(d[i + 2]);
+                e.text = tr("log.select", {target});
+                w_.add_log(std::move(e));
+                i += 3;
             } else {
                 LogEntry e = entry('E');
                 e.hex = hexs(afe::Bytes(d.begin() + static_cast<long>(i), d.end()));

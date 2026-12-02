@@ -23,6 +23,8 @@ module aio_pll_blk #(
     input  wire locked,
     input  wire uart_rxd,
     output wire uart_txd,
+    input  wire cmd_rst,        // aio_uart_sel: command timeout
+    output wire cmd_idle,
     input  wire spi_gnt,
     output wire spi_act,
     output wire spi_cs,
@@ -84,7 +86,7 @@ module aio_pll_blk #(
         .fcnt(fcnt), .t_lock(t_lock), .t_dld(t_dld), .phase(phase), .ph_err(ph_err),
         .fb_div(fb_div),
         .adf_clk(adf_clk_i), .adf_data(adf_data_i), .adf_le(adf_le_i),
-        .spi_gnt(spi_gnt), .spi_sck(sck_i), .spi_sdi(sdi_i), .dac_cs_n(dcs_i), .adc_cs_n(acs_i),
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle), .spi_gnt(spi_gnt), .spi_sck(sck_i), .spi_sdi(sdi_i), .dac_cs_n(dcs_i), .adc_cs_n(acs_i),
         .adc_sdo(adc_sdo));
 
     // ---------------- the PHY's clock generation and lock detector ----------------

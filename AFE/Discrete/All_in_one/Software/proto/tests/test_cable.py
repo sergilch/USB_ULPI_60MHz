@@ -26,6 +26,7 @@ class Interlock(unittest.TestCase):
 
     def test_interlock_idles_the_other_tx(self):
         b, A, B = bm.emulated()
+        A.faults.old_fw = True                                   # guided switches
         cable._hs_source(b["A"])
         self.assertTrue(A.blocks["TX"].model.drives_line(A.blocks["TX"].model.t))
         b["A"].block("RX")                                       # A's switches now on RX

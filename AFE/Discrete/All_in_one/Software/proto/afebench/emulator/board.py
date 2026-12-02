@@ -33,6 +33,7 @@ from .models import CdrModel, PllModel, RxModel, TxModel
 from .regfile import RegFile
 
 SETTLE_S = (1 << 16) / 60e6
+CMD_TIMEOUT_S = (1 << 20) / 60e6
 
 
 @dataclass
@@ -71,6 +72,7 @@ class Faults:
     mute_until: float = -1.0
     dump_drop_at: int = -1
     random_writes: int = 0
+    old_fw: bool = False            # bitstream without FW-1 (select), FW-3 (timeout), FW-7 (CRC)
 
 
 @dataclass
@@ -219,6 +221,9 @@ class AioBoard:
         Line().attach(self)
         self.sw = sw
         self.sel = sw
+        self.sw_l = sw                      # last settled switch position
+        self.ovr = False                    # selected over the UART (FW-1)
+        self.ss = 0                         # position in the select sequence
         self.t_sw = 0.0
         self.last_rx_end = 0.0
         self.last_tx_end = 0.0
@@ -249,10 +254,12 @@ class AioBoard:
         self.pending.sort(key=lambda x: x[0])
 
     def _update_select(self, t):
-        if self.sel != self.sw:
+        if self.sel != self.sw or self.sw_l != self.sw:
             quiet_from = max(self.t_sw, self.last_rx_end, self.last_tx_end)
             if t - quiet_from >= SETTLE_S:
-                self.sel = self.sw
+                if not self.ovr or self.sw != self.sw_l:
+                    self.sel, self.ovr = self.sw, False
+                self.sw_l = self.sw
 
     def advance(self, t):
         while self.pending and self.pending[0][0] <= t:
@@ -268,8 +275,21 @@ class AioBoard:
         return []
 
     # ---- UART ----
+    def _select_byte(self, b, idle):
+        """aio_uart_sel: 53h A5h 30h+k / 2Dh, each byte started at a frame boundary"""
+        last = idle and self.ss == 2
+        self.ss = 0 if not idle else 1 if b == 0x53 else 2 if self.ss == 1 and b == 0xA5 else 0
+        if last and 0x30 <= b <= 0x33:
+            self.sel, self.ovr = b & 3, True
+        elif last and b == 0x2D:
+            self.ovr = False
+
     def rx_byte(self, b, t):
         t_start = t - self.bt
+        if not self.faults.old_fw and t_start - self.last_rx_end > CMD_TIMEOUT_S:
+            self.ss = 0
+            for x in self.blocks.values():
+                x.regs.cst = 0                                  # command timeout (FW-3)
         while self.pending and self.pending[0][0] <= t_start:
             tp, fn = self.pending.pop(0)
             self._update_select(tp)
@@ -281,7 +301,10 @@ class AioBoard:
             self._noise_writes(t)
         blk = self.blocks[self.selected]
         was_dump_busy = t < blk.regs.d_busy_until
+        idle = blk.regs.cst == 0 and t_start >= blk.regs.d_busy_until
         out = blk.regs.rx_byte(b, t)
+        if not self.faults.old_fw:
+            self._select_byte(b, idle)
         if out and not was_dump_busy and len(out) > 1:
             self.dump_count += 1
             if self.faults.dump_drop_at >= 0:

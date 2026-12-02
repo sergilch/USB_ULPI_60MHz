@@ -108,6 +108,14 @@ class Runner:
             return L.read_id()
         if kind == "resync":
             return L.resync()
+        if kind == "select":
+            return L.select(regmap.BLOCKS[a[0]])
+        if kind == "select_release":
+            L.select_release()
+            return None
+        if kind == "raw":                            # bytes as they are, e.g. a cut frame
+            L.t.write(bytes.fromhex(a[0]))
+            return None
         if kind == "stats":
             return dict(L.stats)
         if kind == "sleep":
@@ -223,6 +231,21 @@ SCENARIOS = {
         ["dump", 0, 2048, True, 512],
         ["fault", "dump_drop_at", 100], ["dump", 0, 1024, False, 1024],      # short chunk re-read
         ["fault", "dump_drop_at", 7], ["dump", 0, 1024, True, 256],          # verified dump
+        ["stats"],
+    ]),
+    "fw_select": dict(sw=0, ops=[
+        ["select", "CDR"], ["read_regs", "CDR", ["ID", "CTRL"]], ["select", "RX"],
+        ["raw", "57 05 53 57 06 53"], ["read_regs", "RX", ["TAP_M", "TAP_S"]],     # 53h as data
+        ["raw", "57 53 A5 32"], ["identify"],                      # select bytes inside a W frame
+        ["raw", "57 05"], ["sleep", 0.02], ["identify"], ["read_regs", "RX", ["TAP_M"]],   # cut frame
+        ["raw", "53 A5"], ["sleep", 0.02], ["raw", "32"], ["identify"],
+        ["drv", "RX", "pulse", "TRIG", "ARM"],
+        ["dump", 0, 2048, True, 512], ["read_regs", "RX", ["FEAT", "DUMP_CRC"]],
+        ["fault", "dump_drop_at", 7], ["dump", 0, 1024, True, 256],
+        ["select_release"], ["sleep", 0.002], ["identify"],
+        ["select", "PLL"], *_sw(3), ["identify"],                  # switches moved: override over
+        ["fault", "old_fw", True], ["select", "RX"], ["identify"],
+        *_sw(1), ["identify"], ["dump", 0, 512, True, 256], ["read_regs", "RX", ["FEAT", "DUMP_CRC"]],
         ["stats"],
     ]),
     "tx": dict(sw=0, ops=[

@@ -248,15 +248,18 @@ class Session:
         return self.link.identify().name
 
     def block(self, name):
-        """driver of `name`, after a guided switch (C4) when needed"""
+        """driver of `name`; selects the block over the UART (FW-1), with an older
+        bitstream after a guided switch (C4)"""
         name = name.upper()
         try:
             if self.link.read_id() == regmap.BLOCKS[name].id:
                 return self.driver(name)
         except LinkError:
             pass
-        self.op.ask_switch(self, name)
         want = regmap.BLOCKS[name]
+        if self.link.select(want):
+            return self.driver(name)
+        self.op.ask_switch(self, name)
         t_end = self.clock.now() + self.switch_timeout
         while self.clock.now() < t_end:
             try:

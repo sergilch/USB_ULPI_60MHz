@@ -13,7 +13,9 @@
 //  3. multi-byte registers: low byte first, consecutively (the latch)
 //  4. writes: whole frames; optional read-back; pulse bits never written back in an RMW
 //  5. dump: exclusive, chunked, short chunks re-read, optional verified mode
-//  6. resync after an error: purge, wait > 1.2 ms, read ID (3 tries)
+//     (DUMP_CRC of the FPGA; older bitstreams: every chunk read twice)
+//  6. resync after an error: purge, wait > 17.5 ms (cut frame dropped), read ID (3 tries)
+//  7. select(block): block select over the UART (FW-1); false on an old bitstream
 // Reads are retried after a resync; writes are not.
 #pragma once
 #include <cstdint>
@@ -66,6 +68,9 @@ struct LinkCheck {
     double reads_per_s;
 };
 
+// CRC-16 of the dump (DUMP_CRC): polynomial 1021h, MSB first; start with crc = FFFFh
+std::uint16_t crc16_ccitt(std::uint16_t crc, const std::uint8_t* d, std::size_t n);
+
 class Link {
 public:
     static constexpr int MAX_BATCH = 256;   // reads per batch (512 bytes out)
@@ -80,6 +85,8 @@ public:
 
     // reads
     std::uint8_t resync();
+    bool select(const regmap::Block& b);
+    void select_release();
     std::uint8_t read_id();
     const regmap::Block& identify();
     Bytes read_bytes(const regmap::Block& b, const std::vector<std::uint8_t>& addrs, bool guard = true);
@@ -112,7 +119,8 @@ private:
     void send(const Bytes& data);
     Bytes recv(std::size_t n, std::size_t sent = 0);
     Bytes batch(const regmap::Block& b, const std::uint8_t* addrs, std::size_t n, bool guard);
-    std::vector<std::uint32_t> dump_chunk(std::uint32_t off, std::uint32_t n, bool verify);
+    std::vector<std::uint32_t> dump_chunk(const regmap::Block& b, std::uint32_t off, std::uint32_t n, bool verify,
+                                          bool crc);
 
     Transport& t_;
     double bt_;

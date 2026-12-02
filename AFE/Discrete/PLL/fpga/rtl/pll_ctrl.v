@@ -90,6 +90,8 @@ module pll_ctrl #(
     output reg         adf_data,
     output reg         adf_le,
 
+    input  wire         cmd_rst,        // command timeout: state machine to 0 (0 = free-standing board; aio_uart_sel)
+    output wire         cmd_idle,       // between two frames
     input  wire        spi_gnt,       // SPI bus grant (1 = free-standing board; aio_spi_arb on the all-in-one board)
     output reg         spi_sck,
     output reg         spi_sdi,
@@ -157,6 +159,7 @@ module pll_ctrl #(
 
     // ---------------- registers ----------------
     reg [1:0]  cst;               // 0 cmd, 1 addr, 2 data
+    assign     cmd_idle = (cst == 2'd0);
     reg        cmd_w, rd_pend;
     reg [7:0]  addr;
     reg        real26;
@@ -221,6 +224,7 @@ module pll_ctrl #(
         end else begin
             tx_go   <= 1'b0;
             rd_pend <= 1'b0;
+            if (cmd_rst) cst <= 2'd0;
             if (rd_pend) begin
                 tx_byte <= rdata_r; tx_go <= 1'b1;
                 case (addr)

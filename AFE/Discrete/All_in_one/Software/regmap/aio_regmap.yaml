@@ -37,6 +37,11 @@ protocol:
   cmd_write: 0x57          # 'W' addr data       (no reply)
   cmd_read: 0x52           # 'R' addr            -> data
   cmd_dump: 0x44           # 'D' off_l off_h n_l n_h -> n x 4 bytes, little endian (RX only)
+  cmd_select: 0x53         # 'S' A5h 30h+k: select block k (FW-1; aio_uart_sel, at a frame boundary only)
+  select_magic: 0xA5
+  select_base: 0x30        # third byte = select_base + sw of the block
+  select_release: 0x2D     # third byte '-': back to SW1:SW0
+  cmd_timeout_us: 17500    # 2^20 clk60 cycles of idle line reset a cut frame (FW-3)
   select_settle_us: 1100   # aio_uart_sel: switches and both UART lines quiet for 2^16 clk60 cycles
   clk_hz: 60000000
 
@@ -272,6 +277,19 @@ blocks:
         const: 13
         fields:
           - {name: AW, bits: "7:0", access: ro, doc: "log2 of the capture depth in words"}
+      - name: DUMP_CRC
+        addr: 0x13
+        width: 16
+        access: ro
+        rtl: ["x:16"]        # internal; checked after the dumps by check_regmap.py
+        doc: "CRC-16 (1021h, init FFFFh) of the last dump: 4 argument bytes, then the data"
+      - name: FEAT
+        addr: 0x15
+        access: ro
+        const: 0x01
+        doc: "features of the bitstream (older ones read 00h)"
+        fields:
+          - {name: CRC16, bits: "0", access: ro, doc: "DUMP_CRC present (FW-7)"}
 
   # --------------------------------------------------------------------------
   PLL:

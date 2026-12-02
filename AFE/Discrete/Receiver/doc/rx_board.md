@@ -299,6 +299,8 @@ UART 8N1, 921600 Bd. Write: `57h addr data` (no reply). Read: `52h addr` → dat
 | 0Eh/0Fh | SQ_CNT | SQUELCH_A falls (wraps) | RO |
 | 10h/11h | DC_CNT | DISC_A rises | RO |
 | 12h | AW | log2 of the capture depth | RO |
+| 13h/14h | DUMP_CRC | CRC-16 of the last dump (polynomial 1021h, initial value FFFFh) over the 4 argument bytes and the dumped bytes | RO |
+| 15h | FEAT | [0] = 1: DUMP_CRC present (older bitstreams read 00h) | RO |
 
 Multi-byte read-only values: read the low byte first; the high byte is latched with it. A DAC channel is written after reset and after a write to its high byte.
 

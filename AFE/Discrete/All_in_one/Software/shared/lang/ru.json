@@ -476,6 +476,7 @@
   "log.filter": "фильтр",
   "log.no_translation": "нет перевода ({0}): {1}",
   "log.polls": "опросы",
+  "log.select": "Выбор блока по UART: {0}",
   "log.timeout": "тайм-аут: {0} из {1} байт",
   "log.unexpected": "неожиданные байты",
   "log.unframed": "байты вне кадра",

@@ -172,7 +172,12 @@ class Cdr(unittest.TestCase):
 
 class Cross(unittest.TestCase):
     def test_x1_x2_x3_x4(self):
+        self.assertEqual(self._cross(False), 0)                # FW-1: nobody at the switches
+        self.assertGreater(self._cross(True), 10)
+
+    def _cross(self, old_fw):
         board, s = session()
+        board.faults.old_fw = old_fw
         r = cross.loopback(s, amps=(0, 15), taps=range(4, 9))
         self.assertEqual((r.verdict, r.derived["best_tap_s"]), ("pass", 6))
         r = cross.squelch_matrix(s, dwell=0.005)
@@ -183,11 +188,11 @@ class Cross(unittest.TestCase):
         r = cross.pll_cdr(s)
         self.assertEqual(r.verdict, "pass")
         self.assertAlmostEqual(r.derived["tracking_MHz_per_V"], 14 * board.p.pll_replica_gain, delta=0.5)
-        switches = [x for x in s.op.log if x[0] == "switch"]
-        self.assertGreater(len(switches), 10)
+        return len([x for x in s.op.log if x[0] == "switch"])
 
     def test_guided_switch_times_out(self):
         board, t, link = emu("TX")
+        board.faults.old_fw = True
         s = Session(link, ScriptOperator(), caldir="", outdir=None, switch_timeout=0.5)
         from afebench.protocol import BlockMismatch
         with self.assertRaises(BlockMismatch):

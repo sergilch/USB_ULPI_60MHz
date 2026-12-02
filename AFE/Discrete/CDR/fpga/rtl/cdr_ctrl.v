@@ -75,6 +75,8 @@ module cdr_ctrl #(
     input  wire [31:0]  pbits,
     input  wire [31:0]  perr,
 
+    input  wire         cmd_rst,        // command timeout: state machine to 0 (0 = free-standing board; aio_uart_sel)
+    output wire         cmd_idle,       // between two frames
     input  wire         spi_gnt,       // SPI bus grant (1 = free-standing board; aio_spi_arb on the all-in-one board)
     output reg          spi_sck,
     output reg          spi_sdi,
@@ -142,6 +144,7 @@ module cdr_ctrl #(
 
     // ---------------- registers ----------------
     reg [1:0]  cst;               // 0 cmd, 1 addr, 2 data
+    assign     cmd_idle = (cst == 2'd0);
     reg        cmd_w, rd_pend;
     reg [7:0]  addr;
     reg [11:0] daca, dacb;
@@ -190,6 +193,7 @@ module cdr_ctrl #(
         end else begin
             tx_go    <= 1'b0;
             rd_pend  <= 1'b0;
+            if (cmd_rst) cst <= 2'd0;
             idly_ld  <= 1'b0;
             ctrl[7]  <= 1'b0;
             if (rd_pend) begin

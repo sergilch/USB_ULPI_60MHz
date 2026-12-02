@@ -137,20 +137,24 @@ class Dump(unittest.TestCase):
         self.assertEqual(link.stats["dump_rereads"], 1)
 
     def test_verified_dump_catches_a_flipped_bit(self):
-        board, t, _ = emu("RX")
-        board.blocks["RX"].model._trigger()
-        state = {"n": 0}
+        for old in (False, True):                             # DUMP_CRC / every chunk read twice
+            board, t, _ = emu("RX")
+            board.faults.old_fw = old
+            board.blocks["RX"].model._trigger()
+            state = {"n": 0}
 
-        def flip(got):
-            state["n"] += 1
-            if state["n"] == 2 and len(got) > 10:             # the first chunk read: one bad bit
-                got = got[:5] + bytes([got[5] ^ 0x10]) + got[6:]
-            return got
-        link = Link(Tap(t, on_read=flip))
-        words = link.dump(0, 512, verify=True)
-        m = board.blocks["RX"].model
-        self.assertEqual(words, [m.dump_word(i) for i in range(512)])
-        self.assertGreaterEqual(link.stats["dump_rereads"], 1)
+            def flip(got):
+                if len(got) > 10:
+                    state["n"] += 1
+                    if state["n"] == 1:                       # the first chunk read: one bad bit
+                        got = got[:5] + bytes([got[5] ^ 0x10]) + got[6:]
+                return got
+            link = Link(Tap(t, on_read=flip))
+            words = link.dump(0, 512, verify=True)
+            m = board.blocks["RX"].model
+            self.assertEqual(words, [m.dump_word(i) for i in range(512)])
+            self.assertEqual(state["n"], 3 if old else 2)
+            self.assertGreaterEqual(link.stats["dump_rereads"], 1)
 
     def test_dump_needs_rx(self):
         board, t, link = emu("CDR")
@@ -171,6 +175,53 @@ class Misc(unittest.TestCase):
 
     def test_link_error_type(self):
         self.assertTrue(issubclass(BlockMismatch, LinkError))
+
+
+class Firmware(unittest.TestCase):
+    """FW-1 block select, FW-3 command timeout, FW-7 dump CRC"""
+
+    def test_select_every_block(self):
+        board, t, link = emu("TX")
+        for b in (CDR, RX, PLL, TX, PLL):
+            self.assertTrue(link.select(b))
+            self.assertEqual(link.identify().name, b.name)
+        t.clock.sleep(0.1)
+        self.assertEqual(link.identify().name, "PLL")         # lasts
+        link.select_release()
+        t.clock.sleep(0.002)
+        self.assertEqual(link.identify().name, "TX")
+        link.select(PLL)
+        board.set_switches(1)
+        t.clock.sleep(0.002)
+        self.assertEqual(link.identify().name, "RX")          # moved switches win
+
+    def test_session_needs_no_operator(self):
+        from afebench.session import Session, ScriptOperator
+        for old in (False, True):
+            board, t, link = emu("TX")
+            board.faults.old_fw = old
+            asked = []
+            op = ScriptOperator(on_switch=lambda b: (asked.append(b), board.set_switches(regmap.BLOCKS[b].sw)))
+            s = Session(link, op, caldir="", outdir=None)
+            self.assertEqual(s.block("CDR").NAME, "CDR")
+            self.assertEqual(asked, ["CDR"] if old else [])
+
+    def test_cut_write_is_dropped(self):
+        for old, want in ((False, 0x07), (True, 0x12)):       # 52h & 1Fh: the next R byte was written
+            board, t, link = emu("RX")
+            board.faults.old_fw = old
+            t.write(bytes([0x57, 0x06]))
+            link.resync()
+            self.assertEqual(link.read_reg(RX, "TAP_S"), want)
+
+    def test_dump_crc_reads_once(self):
+        for old, dumps in ((False, 2), (True, 4)):
+            board, t, link = emu("RX")
+            board.faults.old_fw = old
+            board.blocks["RX"].model._trigger()
+            words = link.dump(0, 2048, verify=True)
+            self.assertEqual(words, [board.blocks["RX"].model.dump_word(i) for i in range(2048)])
+            self.assertEqual(board.dump_count, dumps)
 
 
 if __name__ == "__main__":

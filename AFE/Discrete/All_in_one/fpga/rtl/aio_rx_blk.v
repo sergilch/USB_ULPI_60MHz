@@ -30,6 +30,8 @@ module aio_rx_blk #(
     input  wire idly_rdy,
     input  wire uart_rxd,
     output wire uart_txd,
+    input  wire cmd_rst,        // aio_uart_sel: command timeout
+    output wire cmd_idle,
     input  wire spi_gnt,
     output wire spi_act,
     output wire spi_cs,
@@ -91,7 +93,7 @@ module aio_rx_blk #(
         .status_in({dc_s[1], sq_s[1], vb_s[1], done_s[1], armed_s[1], rdy_s[1], locked}),
         .trig_addr(trig_addr), .sq_cnt(sqc_s2), .dc_cnt(dcc_s2),
         .raddr(raddr), .rdata(rdata),
-        .spi_gnt(spi_gnt), .dac_cs_n(dac_cs_n), .dac_sck(dac_sck), .dac_sdi(dac_sdi));
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle), .spi_gnt(spi_gnt), .dac_cs_n(dac_cs_n), .dac_sck(dac_sck), .dac_sdi(dac_sdi));
     assign spi_act = ~dac_cs_n;
     assign spi_cs  = ~dac_cs_n;
 

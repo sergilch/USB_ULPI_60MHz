@@ -27,6 +27,7 @@
 namespace afe::emu {
 
 inline constexpr double SETTLE_S = 65536.0 / 60e6;
+inline constexpr double CMD_TIMEOUT_S = (1 << 20) / 60e6;
 inline constexpr double F_HS = 480e6, F_FS = 12e6, F_LS = 1.5e6;
 inline constexpr double TICK = 1.0 / 60e6;
 inline constexpr double FS_SWING_MV = 3300.0;
@@ -67,6 +68,7 @@ struct Faults {
     double mute_until = -1.0;
     long dump_drop_at = -1;
     int random_writes = 0;
+    bool old_fw = false;   // bitstream without FW-1 (select), FW-3 (timeout), FW-7 (CRC)
 };
 
 struct Cable {
@@ -243,6 +245,8 @@ public:
     void event(const std::string& name) { ++events[name]; }
 
     ByteDevice::Reply rx_byte(std::uint8_t b, double tt);
+    bool cmd_idle() const { return cst_ == 0; }
+    void cmd_reset() { cst_ = 0; }
 
     std::map<std::string, long> events;
     double tx_busy_until = 0.0, d_busy_until = 0.0;
@@ -262,6 +266,7 @@ private:
     std::uint8_t addr_ = 0;
     std::vector<std::uint8_t> args_;
     std::uint32_t hold_ = 0;
+    std::uint16_t dcrc_ = 0xFFFF;
 };
 
 // ---------------------------------------------------------------- line
@@ -344,6 +349,10 @@ public:
 
 private:
     void update_select(double tt);
+    void select_byte(std::uint8_t b, bool idle);
+    int sw_l_ = 0;        // last settled switch position
+    bool ovr_ = false;    // selected over the UART (FW-1)
+    int ss_ = 0;          // position in the select sequence
     Reply apply_faults(Reply out, double tt);
     void noise_writes(double tt);
 };

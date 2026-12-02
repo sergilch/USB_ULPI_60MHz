@@ -15,15 +15,22 @@ Rules implemented here:
  4. writes: whole frames in one write; optional read-back verification;
     pulse bits never written back in a read-modify-write
  5. dump: exclusive, chunked, short chunks re-read, optional verified mode
- 6. resync after an error: purge, wait > 1.2 ms (select settle), read ID
+    (DUMP_CRC of the FPGA; bitstreams without it: every chunk read twice)
+ 6. resync after an error: purge, wait > 17.5 ms (the FPGA drops a cut frame,
+    and the select settles), read ID
+ 7. select(block): block select over the UART (FW-1); False on an old bitstream
 Reads are retried after a resync (they are idempotent); writes are not.
 """
+import binascii
+import struct
 import threading
 
 from . import regmap
 
 READ, WRITE, DUMP = 0x52, 0x57, 0x44
 SETTLE_S = regmap.PROTOCOL["select_settle_us"] * 1e-6
+CMD_TIMEOUT_S = regmap.PROTOCOL["cmd_timeout_us"] * 1e-6
+SELECT = bytes([regmap.PROTOCOL["cmd_select"], regmap.PROTOCOL["select_magic"]])
 
 
 class LinkError(IOError):
@@ -81,7 +88,7 @@ class Link:
             last = None
             for _ in range(3):
                 self.t.flush_input()
-                self.clock.sleep(max(2e-3, SETTLE_S * 1.1))
+                self.clock.sleep(max(SETTLE_S, CMD_TIMEOUT_S) * 1.1)
                 self.t.flush_input()
                 self._send(bytes([READ, 0x00]))
                 try:
@@ -93,6 +100,30 @@ class Link:
                     return got[0]
                 last = LinkError("unknown ID %02Xh" % got[0])
             raise last or LinkError("resync failed")
+
+    # ------------------------------------------------------------ block select (FW-1)
+    def select(self, block):
+        """selects `block` over the UART and checks its ID; False: not possible
+        (bitstream without FW-1, dead link), the switches have to be used"""
+        frame = SELECT + bytes([regmap.PROTOCOL["select_base"] + block.sw, READ, 0x00])
+        with self.lock:
+            for attempt in range(2):
+                try:
+                    self._send(frame)
+                    return self._recv(1, len(frame))[0] == block.id
+                except LinkTimeout:
+                    if attempt:
+                        return False
+                try:
+                    self.resync()
+                except LinkError:
+                    return False
+        return False
+
+    def select_release(self):
+        """back to SW1:SW0 (takes effect after select_settle_us of quiet lines)"""
+        with self.lock:
+            self._send(SELECT + bytes([regmap.PROTOCOL["select_release"]]))
 
     # ------------------------------------------------------------ reads
     def read_id(self):
@@ -226,14 +257,15 @@ class Link:
                 if i != block.id:
                     raise BlockMismatch(block, i)
             self.stats["dumps"] += 1
+            crc = verify and bool(self.read_reg(block, "FEAT") & 1)
             pos = 0
             while pos < n:
                 c = min(chunk, n - pos)
-                words += self._dump_chunk(off + pos, c, verify)
+                words += self._dump_chunk(block, off + pos, c, verify, crc)
                 pos += c
         return words
 
-    def _dump_chunk(self, off, n, verify):
+    def _dump_chunk(self, block, off, n, verify, crc):
         frame = bytes([DUMP, off & 0xFF, (off >> 8) & 0xFF, n & 0xFF, (n >> 8) & 0xFF])
         prev = None
         for attempt in range(2 * self.retries + 3):
@@ -249,6 +281,11 @@ class Link:
             ws = [int.from_bytes(raw[4 * i:4 * i + 4], "little") for i in range(n)]
             if not verify:
                 return ws
+            if crc:                         # one pass: the FPGA's CRC of arguments + data
+                if self.read_reg(block, "DUMP_CRC") == binascii.crc_hqx(frame[1:] + bytes(raw), 0xFFFF):
+                    return ws
+                self.stats["dump_rereads"] += 1
+                continue
             if prev == ws:
                 return ws
             if prev is not None:

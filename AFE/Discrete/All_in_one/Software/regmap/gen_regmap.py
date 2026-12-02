@@ -125,7 +125,8 @@ def gen_hpp(rm):
     w("")
     p = rm.protocol
     w("namespace protocol {")
-    for k in ("baud", "baud_tx_board", "cmd_write", "cmd_read", "cmd_dump", "select_settle_us", "clk_hz"):
+    for k in ("baud", "baud_tx_board", "cmd_write", "cmd_read", "cmd_dump", "cmd_select", "select_magic", "select_base",
+              "select_release", "cmd_timeout_us", "select_settle_us", "clk_hz"):
         w("inline constexpr std::uint32_t %s = %d;" % (k.upper(), int(p[k])))
     w("}  // namespace protocol")
     w("")

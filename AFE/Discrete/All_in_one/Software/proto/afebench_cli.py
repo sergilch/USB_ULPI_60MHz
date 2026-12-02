@@ -17,6 +17,8 @@ OPTIONS: --block NAME (wait for that block)  --serial ID (board serial: results 
 
 REGISTERS (the block the switches select answers)
     id | link-check [-n 1000] | status | regs
+    select TX|RX|PLL|CDR|switches      block select over the UART (FW-1); `switches`
+                                       gives it back to SW1:SW0
     set REG=VALUE | REG.FIELD=VALUE ... [--verify]     values: 123, 0x7B, enum names
     pulse REG.FIELD                    e.g. CTRL.CLR (CDR), TRIG.ARM (RX)
     raw "W 0D 02" "R 0E" "D 0 16"      raw frames (hex, as in the board docs)
@@ -501,6 +503,8 @@ def main(argv=None):
     ap.add_argument("--cable-name", default="", help="cable type / length for the report, e.g. 'USB-C 1 m'")
     sp = ap.add_subparsers(dest="cmd", required=True)
     sp.add_parser("id")
+    p = sp.add_parser("select")
+    p.add_argument("target", type=str.upper, choices=["TX", "RX", "PLL", "CDR", "SWITCHES"])
     s = sp.add_parser("link-check")
     s.add_argument("-n", type=int, default=1000)
     sp.add_parser("status")
@@ -597,6 +601,14 @@ def main(argv=None):
         out = None
         if a.cmd == "id":
             out = {"block": drv.NAME, "letter": drv.rb.letter, "sw": "%d%d" % (drv.rb.sw >> 1, drv.rb.sw & 1)}
+        elif a.cmd == "select":
+            if a.target == "SWITCHES":
+                link.select_release()
+                link.clock.sleep(0.002)
+            elif not link.select(regmap.BLOCKS[a.target]):
+                print("no select over the UART (older bitstream?): set SW1:SW0", file=sys.stderr)
+                rc = 1
+            out = {"block": sess.current()}
         elif a.cmd == "link-check":
             out = link.link_check(a.n)
         elif a.cmd == "status":

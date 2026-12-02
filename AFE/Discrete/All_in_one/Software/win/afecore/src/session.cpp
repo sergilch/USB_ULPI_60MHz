@@ -184,6 +184,7 @@ BlockDriver& Session::block(const std::string& name_in) {
         if (link.read_id() == want.id) return driver(name);
     } catch (const LinkError&) {
     }
+    if (link.select(want)) return driver(name);   // FW-1; an older bitstream needs the switches
     op->ask_switch(*this, name);
     double t_end = clock().now() + switch_timeout;
     while (clock().now() < t_end) {

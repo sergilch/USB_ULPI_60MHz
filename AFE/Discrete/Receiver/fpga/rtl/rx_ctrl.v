@@ -23,6 +23,11 @@
 //   0Eh SQ_CNT_L, 0Fh SQ_CNT_H        RO SQUELCH_A falls (16 bit, wraps)
 //   10h DC_CNT_L, 11h DC_CNT_H        RO DISC_A rises
 //   12h AW          RO log2 of the capture depth (words)
+//   13h DCRC_L, 14h DCRC_H  RO CRC-16 of the last dump (FW-7): polynomial 1021h,
+//                   initial value FFFFh, MSB first, no final XOR (Python
+//                   binascii.crc_hqx(data, 0xFFFF)), over off_l off_h n_l n_h as
+//                   received and then all dumped bytes; valid after the last byte
+//   15h FEAT        RO [0] = 1: dump CRC present (older bitstreams read 00h)
 // V_SQ = 0.1 x squelch trip, V_DISC = 2 x disconnect trip (board networks):
 // codes 1320 / 1210 put the trips at ~125 mV / ~575 mV (simulation, doc 5.3);
 // calibrate per board (doc section 10).
@@ -58,6 +63,8 @@ module rx_ctrl #(
     output reg  [AW-1:0] raddr,
     input  wire [31:0]   rdata,
 
+    input  wire         cmd_rst,        // command timeout: state machine to 0 (0 = free-standing board; aio_uart_sel)
+    output wire         cmd_idle,       // between two frames
     input  wire          spi_gnt,       // SPI bus grant (1 = free-standing board; aio_spi_arb on the all-in-one board)
     output reg           dac_cs_n,
     output reg           dac_sck,
@@ -131,6 +138,17 @@ module rx_ctrl #(
         end
     endfunction
 
+    // ---------------- CRC-16 of the dump ----------------
+    function [15:0] crc8(input [15:0] c, input [7:0] d);
+        integer k;
+        begin
+            crc8 = c ^ {d, 8'h00};
+            for (k = 0; k < 8; k = k + 1)
+                crc8 = crc8[15] ? ({crc8[14:0], 1'b0} ^ 16'h1021) : {crc8[14:0], 1'b0};
+        end
+    endfunction
+    reg [15:0] dcrc;
+
     // ---------------- command decoder / registers ----------------
     reg [2:0]  cst;            // 0 cmd, 1 addr, 2 data, 3..6 dump args
     reg [1:0]  cmd;            // 0 W, 1 R, 2 D
@@ -145,6 +163,8 @@ module rx_ctrl #(
     reg        d_busy, d_tx_go;    // dump engine (below)
     reg [7:0]  d_tx_byte;
     reg        dac_ch, dac_go;     // DAC writer (below)
+
+    assign     cmd_idle = (cst == 3'd0) && !d_busy;
 
     wire [15:0] ta16 = trig_addr;
     reg [7:0] rdata_r;
@@ -167,6 +187,9 @@ module rx_ctrl #(
             8'h10: rdata_r = g2b(dc_cnt) & 8'hFF;
             8'h0D, 8'h0F, 8'h11: rdata_r = hold[15:8];
             8'h12: rdata_r = AW;
+            8'h13: rdata_r = dcrc[7:0];
+            8'h14: rdata_r = dcrc[15:8];
+            8'h15: rdata_r = 8'h01;
             default: rdata_r = 8'h00;
         endcase
     end
@@ -177,9 +200,11 @@ module rx_ctrl #(
             ctrl <= 8'h01; trig_src <= 2'd1; arm_tgl <= 1'b0; pre <= 64;
             tap_m <= 5'd0; tap_s <= 5'd7; dac_sq <= 12'd1320; dac_dc <= 12'd1210;
             dac_req <= 2'b11; hold <= 0; d_off <= 0; d_n <= 0; d_start <= 0;
+            dcrc <= 16'hFFFF;
         end else begin
             tx_go   <= 1'b0;
             rd_pend <= 1'b0;
+            if (cmd_rst) cst <= 3'd0;
             d_start <= 1'b0;
             if (rd_pend) begin
                 tx_byte <= rdata_r; tx_go <= 1'b1;
@@ -196,6 +221,7 @@ module rx_ctrl #(
                     3'd0: if (rx_byte == 8'h57 || rx_byte == 8'h52 || rx_byte == 8'h44) begin
                               cmd <= (rx_byte == 8'h57) ? 2'd0 : (rx_byte == 8'h52) ? 2'd1 : 2'd2;
                               cst <= (rx_byte == 8'h44) ? 3'd3 : 3'd1;
+                              if (rx_byte == 8'h44) dcrc <= 16'hFFFF;
                           end
                     3'd1: begin
                               addr <= rx_byte;
@@ -224,8 +250,11 @@ module rx_ctrl #(
                     3'd5: begin d_n[7:0]    <= rx_byte; cst <= 3'd6; end
                     default: begin d_n[15:8] <= rx_byte; cst <= 3'd0; d_start <= 1'b1; end
                 endcase
+                if (cst >= 3'd3) dcrc <= crc8(dcrc, rx_byte);
             end
-            if (d_tx_go) begin tx_byte <= d_tx_byte; tx_go <= 1'b1; end
+            if (d_tx_go) begin
+                tx_byte <= d_tx_byte; tx_go <= 1'b1; dcrc <= crc8(dcrc, d_tx_byte);
+            end
         end
     end
 

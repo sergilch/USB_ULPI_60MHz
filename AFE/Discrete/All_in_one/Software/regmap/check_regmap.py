@@ -20,16 +20,18 @@ and compares with the YAML:
      `action`s): a trigger must fire on every write (commit "high": only on the
      highest byte), an action only when its bit is written 1, nothing else;
   4. RX: the dump command (`D`) against a memory model of the capture buffer,
-     including the address wrap;
+     including the address wrap, and DUMP_CRC after each dump;
   5. all rw registers written back to reset, then step 1 again.
 
 Prints REGMAP CHECK PASSED / REGMAP CHECK FAILED; exit code 0 / 1.
 Needs iverilog / vvp.  Work files in ../build/regmap/.
 """
 import argparse
+import binascii
 import hashlib
 import os
 import re
+import struct
 import subprocess
 import sys
 
@@ -41,7 +43,7 @@ CLK_HZ = 60000000
 DIV = 16
 SETTLE = 4000            # clk cycles after a write (DAC / ADC / ADF4002 frames)
 RESET_WAIT = 20000
-FIXED_INPUTS = {"spi_gnt": 1, "adc_sdo": 0}
+FIXED_INPUTS = {"spi_gnt": 1, "adc_sdo": 0, "cmd_rst": 0}
 
 
 # ---------------------------------------------------------------- RTL parsing
@@ -217,6 +219,9 @@ class Probe:
             for off, n in ((5, 6), ((1 << aw) - 3, 6)):
                 words = [memword((ta - pre + off + i) % (1 << aw)) for i in range(n)]
                 self.dump(off, n, words)
+                crc = binascii.crc_hqx(struct.pack("<HH%dI" % n, off, n, *words), 0xFFFF)
+                for k in range(2):
+                    self.read(b.reg("DUMP_CRC").addr + k, byte_of(crc, k), 0xFF, "DUMP_CRC[%d] after the dump" % k)
             self.read(0x00, b.id, 0xFF, "ID after the dumps")
         self.read_all(state, "final")
 

@@ -23,6 +23,8 @@ module aio_tx_blk #(
     input  wire locked,
     input  wire uart_rxd,
     output wire uart_txd,
+    input  wire cmd_rst,        // aio_uart_sel: command timeout
+    output wire cmd_idle,
     input  wire spi_gnt,
     output wire spi_act,
     output wire spi_cs,
@@ -75,7 +77,7 @@ module aio_tx_blk #(
         .tx_lead(tx_lead), .tx_lag(tx_lag), .term(term),
         .status_in({1'b0, rx_s2[3], rdm_i, rdp_i, rcv_i, locked, tx_active, seq_busy}),
         .pkt_cnt(pkt_cnt),
-        .spi_gnt(spi_gnt), .dac_cs_n(dac_cs_n), .dac_sck(dac_sck), .dac_sdi(dac_sdi));
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle), .spi_gnt(spi_gnt), .dac_cs_n(dac_cs_n), .dac_sck(dac_sck), .dac_sdi(dac_sdi));
     assign spi_act = ~dac_cs_n;
     assign spi_cs  = ~dac_cs_n;
 

@@ -30,6 +30,14 @@
 //   5 CDR pattern loop (DSEL 01): RXOK > 0; CDR ADC read-back; DAC A write
 //   6 PLL: pll_lock, FCNT = 2^FW x 60 / 24; PLL ADC read-back; DAC write
 //   7 TX TRIM_TX -> DAC frame 1260
+//   8 UART select (FW-1): 53h A5h 30h+k + R 00h in one go -> ID of block k, the
+//     switches unchanged; back with 53h A5h 2Dh; ends when the switches change;
+//     the same bytes inside a W frame and as D arguments do nothing; ignored
+//     during a dump; wrong magic / wrong last byte ignored
+//   9 Dump CRC (FW-7): DCRC = CRC-16 of the arguments and the bytes received
+//  10 Command timeout (FW-3): W frames cut after the command, after the address
+//     and a cut D frame leave no trace after 2^TO_W cycles; a pause shorter than
+//     that inside a frame is allowed
 // Prints TEST PASSED / TEST FAILED: <reason> as the last line.
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -82,7 +90,7 @@ module tb_aio_fpga_top;
         .CDR_DATA(cdr_data), .CDR_EN(cdr_en & ~cdr_set), .clk_rx(clk_rx), .hs_rxd(hs_rxd),
         .n_up(n_up), .n_dn(n_dn), .n_bits(n_bits));
 
-    aio_fpga_top #(.BAUD(BAUD), .AW(10), .PLL_FW(PLL_FW), .CDR_FW(12), .SETTLE_W(8)) dut (
+    aio_fpga_top #(.BAUD(BAUD), .AW(10), .PLL_FW(PLL_FW), .CDR_FW(12), .SETTLE_W(8), .TO_W(12)) dut (
         .gclk(gclk), .btn_rst(btn_rst), .sw(sw), .led(led), .uart_rxd(uart_rxd), .uart_txd(uart_txd),
         .tx_in_p_p(tx_in_p_p), .tx_in_p_n(tx_in_p_n), .tx_in_n_p(tx_in_n_p), .tx_in_n_n(tx_in_n_n),
         .tx_en(tx_en), .fs_oe(fs_oe), .fs_dat(fs_dat), .fs_se0(fs_se0), .fs_ls(fs_ls),
@@ -207,6 +215,54 @@ module tb_aio_fpga_top;
         end
     endtask
 
+    // S, magic, code, R 00h without a gap; the ID reply is received meanwhile
+    task usel(input [7:0] m, input [7:0] c, input [7:0] id, input [1:0] s);
+        reg [7:0] b;
+        begin
+            fork
+                begin u_send(8'h53); u_send(m); u_send(c); u_send(8'h52); u_send(8'h00); end
+                u_recv(b);
+            join
+            #(2 * TBIT);
+            if (b !== id || led[7:6] !== s) begin
+                fail("UART select: wrong block");
+                $display("  53 %h %h: ID %h LED %b, expected %h %b", m, c, b, led[7:6], id, s);
+            end
+        end
+    endtask
+    function [15:0] crc8(input [15:0] c, input [7:0] d);
+        integer k; reg fb;
+        begin
+            crc8 = c;
+            for (k = 7; k >= 0; k = k - 1) begin
+                fb = crc8[15] ^ d[k];
+                crc8 = {crc8[14:0], 1'b0} ^ (fb ? 16'h1021 : 16'h0000);
+            end
+        end
+    endfunction
+    integer    n_dump;
+    reg [15:0] crc;
+    // dump; `poke` sends a select sequence while the dump is running
+    task dump(input [15:0] off, input [15:0] n, input poke);
+        reg [7:0] d;
+        integer j;
+        begin
+            crc = crc8(crc8(crc8(crc8(16'hFFFF, off[7:0]), off[15:8]), n[7:0]), n[15:8]);
+            n_dump = 0;
+            fork
+                begin
+                    u_send(8'h44); u_send(off[7:0]); u_send(off[15:8]); u_send(n[7:0]); u_send(n[15:8]);
+                    if (poke) begin #(20 * TBIT); u_send(8'h53); u_send(8'hA5); u_send(8'h32); end
+                end
+                for (j = 0; j < 4 * n; j = j + 1) begin u_recv(d); crc = crc8(crc, d); n_dump = n_dump + 1; end
+            join
+            #(3 * TBIT);
+            rd16(8'h13, r16);
+            $display("9 dump off %h n %0d: %0d bytes, DCRC %h (expected %h)", off, n, n_dump, r16, crc);
+            if (r16 !== crc) fail("dump CRC");
+        end
+    endtask
+
     reg [7:0]  b;
     reg [15:0] r16;
     reg [23:0] r24;
@@ -287,6 +343,52 @@ module tb_aio_fpga_top;
         #15000;                                           // token wait <= one ADC frame (10 us)
         if (last[0] !== 16'h34EC) fail("TX DAC frame after TRIM_TX = 10");
 
+        // ---- 8 block select over the UART (switches at 00) ----
+        $display("8 UART select");
+        usel(8'hA5, 8'h31, 8'h52, 2'd1);
+        usel(8'hA5, 8'h32, 8'h50, 2'd2);
+        usel(8'hA5, 8'h33, 8'h43, 2'd3);
+        usel(8'hA5, 8'h30, 8'h54, 2'd0);
+        usel(8'hA5, 8'h33, 8'h43, 2'd3);
+        usel(8'hA4, 8'h31, 8'h43, 2'd3);                  // wrong magic
+        usel(8'hA5, 8'h34, 8'h43, 2'd3);                  // no such block
+        #20000;
+        if (led[7:6] !== 2'd3) fail("the override did not last");
+        u_send(8'h53); u_send(8'hA5); u_send(8'h2D);      // back to the switches
+        #8000;
+        rd(8'h00, b); if (b !== 8'h54) fail("53 A5 2D: not back to the switches");
+        u_send(8'h57); u_send(8'h53); u_send(8'hA5); u_send(8'h32);   // W 53h A5h, stray 32h (TX 03h: LEN_L)
+        #8000;
+        rd(8'h00, b); if (b !== 8'h54) fail("select bytes inside a W frame switched the block");
+        rd(8'h03, b); if (b !== 8'hA5) fail("W 53h A5h lost (TX aliases 03h)");
+        wr(8'h03, 8'h40);
+        usel(8'hA5, 8'h32, 8'h50, 2'd2);
+        select(2'b01, 8'h52);                             // switches change: override over
+        usel(8'hA5, 8'h30, 8'h54, 2'd0);
+        usel(8'hA5, 8'h31, 8'h52, 2'd1);
+
+        // ---- 9 dump CRC, select bytes in / during a dump ----
+        rd(8'h15, b); if (b !== 8'h01) fail("RX FEAT");
+        dump(16'd3, 16'd5, 1'b0);
+        dump(16'hA553, 16'h0031, 1'b0);                   // arguments 53 A5 31 00
+        dump(16'd0, 16'd20, 1'b1);
+        rd(8'h00, b); if (b !== 8'h52 || led[7:6] !== 2'd1) fail("select during a dump not ignored");
+
+        // ---- 10 command timeout (2^12 cycles = 68 us) ----
+        $display("10 command timeout");
+        rd(8'h05, b); if (b !== 8'h00) fail("TAP_M reset value");
+        u_send(8'h57); #80000;
+        rd(8'h00, b); if (b !== 8'h52) fail("frame cut after W");
+        u_send(8'h57); u_send(8'h05); #80000;
+        rd(8'h00, b); if (b !== 8'h52) fail("frame cut after W addr: no ID");
+        rd(8'h05, b); if (b !== 8'h00) fail("frame cut after W addr: register written");
+        u_send(8'h44); u_send(8'h00); u_send(8'h00); #80000;
+        rd(8'h00, b); if (b !== 8'h52) fail("cut D frame");
+        u_send(8'h57); u_send(8'h05); #40000; u_send(8'h11); #(2 * TBIT);
+        rd(8'h05, b); if (b !== 8'h11) fail("a 40 us pause inside a frame broke it");
+        u_send(8'h53); u_send(8'hA5); #80000; u_send(8'h33); #8000;
+        rd(8'h00, b); if (b !== 8'h52) fail("cut select sequence completed later");
+
         $display("SPI: overlaps %0d, stray SCK edges %0d; frames TX %0d RX %0d PLL %0d CDR %0d",
                  n_overlap, n_stray, nfr[0], nfr[1], nfr[2], nfr[4]);
         if (errors == 0) $display("TEST PASSED");
@@ -298,5 +400,5 @@ module tb_aio_fpga_top;
         locked_ok = dut.locked && dut.idly_rdy;
     endfunction
 
-    initial begin #2000000; $display("TEST FAILED: timeout"); $finish; end
+    initial begin #6000000; $display("TEST FAILED: timeout"); $finish; end
 endmodule

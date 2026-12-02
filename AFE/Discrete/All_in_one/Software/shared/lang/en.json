@@ -396,6 +396,7 @@
   "log.filter": "filter text",
   "log.no_translation": "no {0} translation: {1}",
   "log.polls": "polls",
+  "log.select": "Block select over the UART: {0}",
   "log.timeout": "timeout: {0} of {1} bytes",
   "log.unexpected": "unexpected bytes",
   "log.unframed": "unframed bytes",

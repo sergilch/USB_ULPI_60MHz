@@ -59,6 +59,8 @@ module tx_ctrl #(
     input  wire [7:0]  pkt_cnt,
 
     // MCP4821
+    input  wire         cmd_rst,        // command timeout: state machine to 0 (0 = free-standing board; aio_uart_sel)
+    output wire         cmd_idle,       // between two frames
     input  wire         spi_gnt,        // SPI bus grant (1 = free-standing board; aio_spi_arb on the all-in-one board)
     output reg         dac_cs_n,
     output reg         dac_sck,
@@ -124,6 +126,7 @@ module tx_ctrl #(
 
     // ---------------- command decoder / registers ----------------
     reg [1:0]  cst;          // 0 cmd, 1 addr, 2 data
+    assign     cmd_idle = (cst == 2'd0);
     reg        rd_pend;      // reply one clock after the address (addr is then valid)
     reg        cmd_w;
     reg [7:0]  addr;
@@ -165,6 +168,7 @@ module tx_ctrl #(
             tx_go  <= 1'b0;
             buf_we <= 1'b0;
             rd_pend <= 1'b0;
+            if (cmd_rst) cst <= 2'd0;
             if (rd_pend) begin tx_byte <= rdata; tx_go <= 1'b1; end
             if (buf_we) buf_waddr <= buf_waddr + 6'd1;
             if (dac_req && !dac_busy && spi_gnt) dac_req <= 1'b0;

@@ -10,6 +10,9 @@ namespace afe {
 
 namespace {
 constexpr double SETTLE_S = regmap::protocol::SELECT_SETTLE_US * 1e-6;
+constexpr double CMD_TIMEOUT_S = regmap::protocol::CMD_TIMEOUT_US * 1e-6;
+constexpr auto SEL_CMD = static_cast<std::uint8_t>(regmap::protocol::CMD_SELECT);
+constexpr auto SEL_MAGIC = static_cast<std::uint8_t>(regmap::protocol::SELECT_MAGIC);
 
 std::string hex2(unsigned v) {
     char b[8];
@@ -38,6 +41,15 @@ std::uint32_t field_code(const regmap::Field& f, const FieldValue& v) {
     return static_cast<std::uint32_t>(x);
 }
 
+std::uint16_t crc16_ccitt(std::uint16_t crc, const std::uint8_t* d, std::size_t n) {
+    std::uint32_t c = crc;
+    for (std::size_t i = 0; i < n; ++i) {
+        c ^= static_cast<std::uint32_t>(d[i]) << 8;
+        for (int k = 0; k < 8; ++k) c = ((c & 0x8000u) ? (c << 1) ^ 0x1021u : c << 1) & 0xFFFFu;
+    }
+    return static_cast<std::uint16_t>(c);
+}
+
 Link::Link(Transport& t, double latency_, int retries_, int chunk_)
     : latency(latency_), retries(retries_), chunk(chunk_), t_(t), bt_(10.0 / t.baud()) {}
 
@@ -64,7 +76,7 @@ std::uint8_t Link::resync() {
     std::optional<std::string> last;
     for (int i = 0; i < 3; ++i) {
         t_.flush_input();
-        clock().sleep(std::max(2e-3, SETTLE_S * 1.1));
+        clock().sleep(std::max(SETTLE_S, CMD_TIMEOUT_S) * 1.1);
         t_.flush_input();
         send({READ, 0x00});
         Bytes got;
@@ -78,6 +90,31 @@ std::uint8_t Link::resync() {
         last = "unknown ID " + hex2(got[0]);
     }
     throw LinkError(last ? *last : "resync failed");
+}
+
+// ------------------------------------------------------------ block select (FW-1)
+bool Link::select(const regmap::Block& b) {
+    const Bytes frame{SEL_CMD, SEL_MAGIC, static_cast<std::uint8_t>(regmap::protocol::SELECT_BASE + b.sw), READ, 0x00};
+    std::lock_guard<std::recursive_mutex> lk(m_);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        try {
+            send(frame);
+            return recv(1, frame.size())[0] == b.id;
+        } catch (const LinkTimeout&) {
+            if (attempt) return false;
+        }
+        try {
+            resync();
+        } catch (const LinkError&) {
+            return false;
+        }
+    }
+    return false;
+}
+
+void Link::select_release() {
+    std::lock_guard<std::recursive_mutex> lk(m_);
+    send({SEL_CMD, SEL_MAGIC, static_cast<std::uint8_t>(regmap::protocol::SELECT_RELEASE)});
 }
 
 // ------------------------------------------------------------ reads
@@ -249,17 +286,19 @@ std::vector<std::uint32_t> Link::dump(std::uint32_t off, std::uint32_t n, bool v
         if (i != b.id) throw BlockMismatch(b, i);
     }
     ++stats_.dumps;
+    const bool crc = verify && (read_reg(b, "FEAT") & 1u);
     std::uint32_t pos = 0;
     while (pos < n) {
         std::uint32_t k = std::min(c, n - pos);
-        auto ws = dump_chunk(off + pos, k, verify);
+        auto ws = dump_chunk(b, off + pos, k, verify, crc);
         words.insert(words.end(), ws.begin(), ws.end());
         pos += k;
     }
     return words;
 }
 
-std::vector<std::uint32_t> Link::dump_chunk(std::uint32_t off, std::uint32_t n, bool verify) {
+std::vector<std::uint32_t> Link::dump_chunk(const regmap::Block& b, std::uint32_t off, std::uint32_t n, bool verify,
+                                            bool crc) {
     Bytes frame{DUMP, static_cast<std::uint8_t>(off & 0xFF), static_cast<std::uint8_t>((off >> 8) & 0xFF),
                 static_cast<std::uint8_t>(n & 0xFF), static_cast<std::uint8_t>((n >> 8) & 0xFF)};
     std::optional<std::vector<std::uint32_t>> prev;
@@ -279,6 +318,13 @@ std::vector<std::uint32_t> Link::dump_chunk(std::uint32_t off, std::uint32_t n, 
         for (std::uint32_t i = 0; i < n; ++i)
             ws[i] = raw[4 * i] | raw[4 * i + 1] << 8 | raw[4 * i + 2] << 16 | static_cast<std::uint32_t>(raw[4 * i + 3]) << 24;
         if (!verify) return ws;
+        if (crc) {   // one pass: the FPGA's CRC of arguments + data
+            std::uint16_t c = crc16_ccitt(0xFFFF, frame.data() + 1, frame.size() - 1);
+            c = crc16_ccitt(c, raw.data(), raw.size());
+            if (read_reg(b, "DUMP_CRC") == c) return ws;
+            ++stats_.dump_rereads;
+            continue;
+        }
         if (prev && *prev == ws) return ws;
         if (prev) ++stats_.dump_rereads;
         prev = std::move(ws);

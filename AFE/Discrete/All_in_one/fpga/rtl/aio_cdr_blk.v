@@ -30,6 +30,8 @@ module aio_cdr_blk #(
     input  wire idly_rdy,
     input  wire uart_rxd,
     output wire uart_txd,
+    input  wire cmd_rst,        // aio_uart_sel: command timeout
+    output wire cmd_idle,
     input  wire spi_gnt,
     output wire spi_act,
     output wire spi_cs,
@@ -74,7 +76,7 @@ module aio_cdr_blk #(
         .status({2'b00, snap_ok, tx_busy, s_psync[1], idly_rdy, rx_alive, locked}),
         .fcnt(fcnt), .txpkt(txpkt), .rxpkt(q_rxpkt), .rxok(q_rxok), .losts(q_losts),
         .lostmax(q_lostmax), .lostmin(q_lostmin), .pbits(q_pbits), .perr(q_perr),
-        .spi_gnt(spi_gnt), .spi_sck(sck_i), .spi_sdi(sdi_i), .dac_cs_n(dcs_i), .adc_cs_n(acs_i), .adc_sdo(adc_sdo));
+        .cmd_rst(cmd_rst), .cmd_idle(cmd_idle), .spi_gnt(spi_gnt), .spi_sck(sck_i), .spi_sdi(sdi_i), .dac_cs_n(dcs_i), .adc_cs_n(acs_i), .adc_sdo(adc_sdo));
     wire clr = ctrl[7];
 
     // ---------------- pattern -> OSERDESE2 -> DPAT ----------------

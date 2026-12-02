@@ -14,11 +14,14 @@ rx_ctrl / pll_ctrl / cdr_ctrl as checked by Software/regmap/check_regmap.py:
     commit "high"), pulse-field `action`s when the bit is written 1
   * a reply is dropped if the UART transmitter is still busy (single-pulse tx_go)
   * during a dump the controller ignores every received byte (d_busy)
+  * DUMP_CRC (FW-7): CRC-16 of the dump arguments and data; with
+    faults.old_fw (bitstream without FW-1 / 3 / 7) DUMP_CRC and FEAT read 0
 
 Behaviour (read-only values, side effects) comes from a model object with
     advance(t), ro_value(reg_name, t), on_write(reg, old, new, k, byte, t),
     on_wo(reg, byte, t), on_pulse(field, t), dump_word(index)
 """
+import binascii
 
 
 class RegFile:
@@ -37,6 +40,7 @@ class RegFile:
         self.addr = 0
         self.args = []
         self.hold = 0
+        self.dcrc = 0xFFFF
         self.tx_busy_until = 0.0
         self.d_busy_until = 0.0
         self.dropped_replies = 0
@@ -90,6 +94,7 @@ class RegFile:
         for i in range(n):
             w = self.model.dump_word(off + i) if self.model else 0
             out += [(w >> (8 * k)) & 0xFF for k in range(4)]
+        self.dcrc = binascii.crc_hqx(bytes(self.args) + bytes(out), 0xFFFF)
         items = self._reply(out, t, force=True)
         if items:
             self.d_busy_until = items[-1][0]
@@ -112,6 +117,10 @@ class RegFile:
             return 0
         if r.access == "rw":
             return (self.store[r.name] >> (8 * k)) & 0xFF
+        if r.name in ("DUMP_CRC", "FEAT") and self.model and self.model.board.faults.old_fw:
+            return 0
+        if r.name == "DUMP_CRC":
+            return (self.dcrc >> (8 * k)) & 0xFF
         if r.const is not None:
             return (int(r.const) >> (8 * k)) & 0xFF
         if r.latched:

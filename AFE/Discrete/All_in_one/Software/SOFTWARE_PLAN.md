@@ -34,7 +34,7 @@ These are the facts the software is built on. Sources: `../README.md`, `../fpga/
 
 Consequences that the protocol layer must handle (section 4.2):
 
-1. **The PC cannot switch blocks.** Tests that use several blocks need either a guided "flip the switches" step or firmware change FW-1 (section 10).
+1. **Block changes.** With FW-1 (done, next bitstream) the PC selects the block itself. With an older bitstream, tests that use several blocks need a guided "flip the switches" step; the software detects which one it has.
 2. **Writes are not acknowledged.** Writable registers are verified by reading them back. Write-only and action bits cannot be verified this way.
 3. **Read requests can be pipelined.** One reply takes 10 bit times and the next request takes 20, so the FPGA's single-pulse `tx_go` never collides (`rx_ctrl.v`). Batching makes polling fast despite the USB latency of the adapter (a few ms per USB transfer; unlike FTDI, the CH340 has no adjustable latency timer, so batching is the only lever).
 4. **While a dump is running (`d_busy`), the FPGA drops incoming bytes.** Nothing may be sent after a `D` until all 4·n bytes have arrived.
@@ -337,8 +337,8 @@ The analysis (E3–E6) is written and tested against synthetic waveforms and the
 2. **Block-ID guard:** every poll batch starts and ends with `R 00`. If the letters differ from the expected block (a switch flipped during the batch), the batch is discarded and C3 reports the change.
 3. **Multi-byte reads:** low byte first, consecutively, never interleaved with another latched value.
 4. **Writes:** writable registers can be verified by reading them back (on by default for procedures and profiles). Pulse bits (PLL CTRL[5], CDR CTRL[7], RX TRIG[7]) are cleared in every read-modify-write (`pulse_mask()` of the generated register map) and issued as separate writes.
-5. **Dump:** exclusive. The queue is locked until 4·n bytes have arrived or the timeout (n·43 µs + 0.5 s) expires. After a timeout: purge, wait 2 ms, then read ID to resynchronize. The protocol has no checksum, and the CH340 has no flow control. The buffer does not change until the next arm, so the dump is read in chunks (`D` with offset; 1024 words by default). A chunk that is short or times out is read again. Optionally every chunk is read twice and compared ("verified dump", twice the time: about 0.7 s for the full buffer). S3 decides whether the verified dump stays on by default.
-6. **Resynchronization after an error** (timeout or a wrong ID): purge the port, wait at least 1.2 ms (the select settle time), then read ID up to 3 times.
+5. **Dump:** exclusive. The queue is locked until 4·n bytes have arrived or the timeout (n·43 µs + 0.5 s) expires. After a timeout: purge, wait 2 ms, then read ID to resynchronize. The CH340 has no flow control. The buffer does not change until the next arm, so the dump is read in chunks (`D` with offset; 1024 words by default). A chunk that is short or times out is read again. Optionally the dump is verified: with FW-7 each chunk is read once and checked against `DUMP_CRC` (arguments and data); with an older bitstream every chunk is read twice and compared (twice the time: about 0.7 s for the full buffer). S3 decides whether the verified dump stays on by default.
+6. **Resynchronization after an error** (timeout or a wrong ID): purge the port, wait 19 ms (longer than the 17.5 ms command timeout of FW-3 and the select settle time), then read ID up to 3 times.
 7. **Timing assumptions are constants in the register-map file** (FCNT gate times, ADC update rates, snapshot period). Sweeps wait at least two gate times after a write.
 
 ### 4.3 Block drivers
@@ -564,13 +564,13 @@ The software works without them, but each one removes a limitation. Each would b
 
 | ID | Change | Benefit |
 |---|---|---|
-| FW-1 | **Block select over the UART.** For example, in `aio_uart_sel` an escape sequence (`53h 'S'`, a magic byte, sel) selects the block until the switches change. ID 00h still checks it. | Cross-block tests (X-1…X-5) run without anyone at the switches. This is the most valuable change. |
+| **FW-1** | **Block select over the UART. Done** (2026-12-02), active from the next bitstream build: `53h A5h 30h+k` selects block k, `53h A5h 2Dh` returns to the switches (`aio_uart_sel`). Accepted only at a frame boundary and not during a dump; lasts until the switches move. | Cross-block tests (X-1…X-5) run without anyone at the switches. The software falls back to guided switching on an older bitstream. |
 | FW-2 | Version / build register in each block (version, date). TX decodes only addr[3:0] and uses all 16 addresses, so TX needs a wider decoder first. | The software can check compatibility and show the version in reports. |
-| FW-3 | A resync byte (for example `FFh` returns the command state machine to state 0) | Clean recovery after a cut frame. Today a cut write can write one wrong byte to the last address. |
+| **FW-3** | **Command timeout. Done** (2026-12-02), next bitstream: 17.5 ms (2^20 clk60 cycles) of idle line return all command state machines to 0. A resync byte such as `FFh`, as first proposed, cannot work: it is legal register data, so a cut `W addr` would write it. | Clean recovery after a cut frame; `resync` waits 19 ms. A host must not pause longer than 17.5 ms inside a frame. |
 | FW-4 | Read the FRU EEPROM serial number over the UART | Automatic board identity (C10). |
 | FW-5 | Optional: SW1:SW0 and the selection readable in a register | The UI can show the switch position even when FW-1 has overridden it. |
 | **FW-6** | **`PULLUP true` on `uart_rxd` (JA3) in `gen_xdc.py` / the XDC** (one line). **Done** (2026-11-30); active from the next bitstream build. | A missing or unpowered CH340 no longer leaves the FPGA input floating, so noise cannot write registers or block the select (section 1.3). |
-| FW-7 | Optional: a CRC-16 of the capture buffer in two RX registers (or a CRC after each dump) | The dump can be verified in one pass instead of two. |
+| **FW-7** | **Dump CRC. Done** (2026-12-02), next bitstream: RX 13h / 14h `DUMP_CRC` (CRC-16, 1021h, init FFFFh, over the 4 argument bytes and the data), 15h `FEAT`[0] = 1. The dump format is unchanged. | The verified dump reads each chunk once instead of twice (twice with an older bitstream). |
 | FW-8 | Optional: TX pattern "host chirp" (K-J pairs of 40–60 µs, as a host sends after a device chirp) | The full HS detection handshake between board A (host) and board B (device), Y7. |
 
 ---
@@ -593,7 +593,8 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | S8 | Oscilloscope module: E1, E3–E9 in Python first (synthetic waveforms, SPICE results), then in C++ (`afescope`); E2 driver for the chosen scope once it is available | Mask test and edge measurements agree with synthetic waveforms of known parameters; one live HS eye of board A and board B in the report | 3 pw (+0.5 pw per scope family) | **in progress** (2026-12-02): Python part done except the live driver: E1 (CSV), E3–E9, see 11.6; open: E2 and the C++ `afescope` |
 | S9 (later) | Further instruments (DMM, counter, pattern generator) for the remaining [M] steps; scripting console | — | open-ended | idea |
 | FW-6 | `PULLUP` on `uart_rxd`, before the first bring-up | XDC regenerated (done); bitstream rebuild in Vivado (open, not available here) | < 0.1 pw | **XDC done**, bitstream open |
-| FW-1…5, 7, 8 | Further FPGA extensions (section 10), in parallel to S1–S2 if accepted | `tb_aio_fpga_top` PASSED | 1–1.5 pw | proposal |
+| FW-1, 3, 7 | Block select over the UART, command timeout, dump CRC (section 10) | `tb_aio_fpga_top` PASSED with the new checks 8–10, `run_checks.sh`; bitstream build in Vivado open, not tried on hardware | 0.5 pw | **RTL, Python, C++ done** (2026-12-02), bitstream open |
+| FW-2, 4, 5, 8 | Further FPGA extensions (section 10) | `tb_aio_fpga_top` PASSED | 1 pw | proposal |
 
 ### 11.1 S2 result
 

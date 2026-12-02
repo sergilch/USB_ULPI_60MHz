@@ -166,6 +166,11 @@ def decode_log(events, block=None, baud=921600):
                     lines.append("%s  D off %d, %d words" % (ts, off, n))
                     dump_left += 4 * n
                     i += 5
+                elif c == 0x53 and data[i + 1:i + 2] == b"\xA5" and i + 2 < len(data):
+                    k = data[i + 2] - regmap.PROTOCOL["select_base"]
+                    tgt = [b.name for b in regmap.BLOCKS.values() if b.sw == k]
+                    lines.append("%s  S select %s" % (ts, tgt[0] if tgt else "SW1:SW0"))
+                    i += 3
                 else:
                     lines.append("%s  ? %02Xh" % (ts, c))
                     i += 1
