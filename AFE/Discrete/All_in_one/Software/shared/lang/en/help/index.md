@@ -15,6 +15,7 @@ Test software for the discrete all-in-one AFE boards (TX, RX, PLL and CDR blocks
 ## Keys
 
 - **F1**: this page.
+- **Ctrl+F4**: closes the active window (the groups are minimised). **Shift+F4**: tile. **Shift+F5**: cascade.
 - Double-click a desktop icon to open its window.
 
 The full specification is `SOFTWARE_PLAN.md` beside the program sources.

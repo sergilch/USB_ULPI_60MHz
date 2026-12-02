@@ -352,6 +352,23 @@ void App::open_main_groups() {
     show(ui::make_group_procedures());
 }
 
+// after a window has gone: the one used last becomes active (ImGui alone would pick any
+// window, e.g. the status bar, and the next Ctrl+F4 would find no active window)
+void App::activate_last() {
+    Window* last = nullptr;
+    int order = -1;
+    for (auto& w : windows) {
+        if (w->st.focus) return;   // a new window takes the focus anyway
+        if (!w->open || w->st.minimized) continue;
+        const ImGuiWindow* iw = ImGui::FindWindowByName(("###" + w->id).c_str());
+        if (iw && iw->FocusOrder > order) {
+            order = iw->FocusOrder;
+            last = w.get();
+        }
+    }
+    if (last) last->st.focus = true;
+}
+
 void App::cascade() {
     float step = ImGui::GetFontSize() + skin::px(8);
     int i = 0;
@@ -503,9 +520,11 @@ void App::frame() {
     // with a dangling iterator (the crash on opening windows from the icons).  The Window
     // objects themselves stay put (unique_ptr); new windows are drawn from the next frame.
     const std::size_t n_win = windows.size();
+    bool left = false;   // a window was closed or minimised in this frame
     for (std::size_t i = 0; i < n_win; ++i) {
         Window* w = windows[i].get();
         if (!w->open) continue;
+        const bool shown = !w->st.minimized;
         ImGui::PushID(w->id.c_str());
         std::string t = w->title() + "###" + w->id;
         if (skin::MdiBegin(t.c_str(), &w->open, w->st, w->default_pos, w->default_size(), workspace, w->flags())) {
@@ -517,6 +536,11 @@ void App::frame() {
             }
         }
         ImGui::PopID();
+        if (!w->open && w->id.rfind("group:", 0) == 0) {   // the groups are the launcher: closing
+            w->open = true;                                // minimises them, as in Program Manager
+            w->st.minimized = true;
+        }
+        left = left || (shown && (!w->open || w->st.minimized));
     }
     windows.erase(std::remove_if(windows.begin(), windows.end(),
                                  [](const auto& w) {
@@ -525,11 +549,22 @@ void App::frame() {
                                      return gone;
                                  }),
                   windows.end());
+    if (left) activate_last();
 
     status_bar(vp->Pos.y + vp->Size.y - sb_h, sb_h);
     if (ImGui::IsKeyPressed(ImGuiKey_F1, false)) {
         actionlog::write("key", "F1");
         open_help("index");
+    }
+    if (!ImGui::GetTopMostPopupModal()) {   // Ctrl+F4: skin::MdiBegin
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F4)) {
+            actionlog::write("key", "Shift+F4");
+            tile();
+        }
+        if (ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_F5)) {
+            actionlog::write("key", "Shift+F5");
+            cascade();
+        }
     }
     prompts();
     dialogs();

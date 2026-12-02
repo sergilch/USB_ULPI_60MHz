@@ -58,6 +58,15 @@ protected:
             if (app_->take_font_changed()) atlas();
         }
     }
+    void press(ImGuiKey mod, ImGuiKey key) {   // through the event queue, as the Win32 backend does
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(mod, true);
+        io.AddKeyEvent(key, true);
+        frames(3);
+        io.AddKeyEvent(key, false);
+        io.AddKeyEvent(mod, false);
+        frames(3);
+    }
     ImGuiContext* ctx_ = nullptr;
     ImPlotContext* pctx_ = nullptr;
     std::unique_ptr<App> app_;
@@ -110,6 +119,48 @@ TEST_F(Headless, ClosingAndReopeningInOneFrame) {
     frames(2);
     ASSERT_NE(app_->find("help"), nullptr);
     EXPECT_TRUE(app_->find("help")->open);
+}
+
+TEST_F(Headless, CtrlF4ClosesTheActiveWindow) {
+    app_->open_log("A");
+    frames(3);
+    app_->open_help("index");
+    frames(3);
+    press(ImGuiMod_Shift, ImGuiKey_F4);              // tile, not close
+    EXPECT_NE(app_->find("help"), nullptr);
+    press(ImGuiMod_Ctrl, ImGuiKey_F4);               // one press closes one window
+    EXPECT_EQ(app_->find("help"), nullptr);
+    ASSERT_NE(app_->find("A:log"), nullptr);
+    press(ImGuiMod_Ctrl, ImGuiKey_F4);               // the next window has become active
+    EXPECT_EQ(app_->find("A:log"), nullptr);
+    for (int i = 0; i < 3; ++i) press(ImGuiMod_Ctrl, ImGuiKey_F4);   // the groups are only minimised
+    for (const char* id : {"group:main", "group:procedures"}) {
+        ASSERT_NE(app_->find(id), nullptr);
+        EXPECT_TRUE(app_->find(id)->open) << id;
+        EXPECT_TRUE(app_->find(id)->st.minimized) << id;
+    }
+}
+
+TEST_F(Headless, CtrlF4NotBehindADialog) {
+    app_->open_help("index");
+    frames(3);
+    app_->message("t", "text", afeui::skin::DlgIcon::Info);
+    frames(3);
+    press(ImGuiMod_Ctrl, ImGuiKey_F4);
+    EXPECT_NE(app_->find("help"), nullptr);
+}
+
+TEST_F(Headless, ShiftF4TilesShiftF5Cascades) {
+    app_->open_help("index");
+    frames(3);
+    afeui::Window* h = app_->find("help");
+    ASSERT_NE(h, nullptr);
+    h->st.maximized = true;
+    press(ImGuiMod_Shift, ImGuiKey_F4);
+    EXPECT_FALSE(h->st.maximized);
+    h->st.maximized = true;
+    press(ImGuiMod_Shift, ImGuiKey_F5);
+    EXPECT_FALSE(h->st.maximized);
 }
 
 TEST_F(Headless, ActionLogRecordsWindowsAndJobs) {

@@ -102,6 +102,7 @@ public:
                       const std::string& name);
     void open_result(const std::string& role, const afe::ResultPtr& r);
     void open_main_groups();
+    void activate_last();   // the window used last, after another one was closed / minimised
     void open_help(const std::string& page);   // help viewer (shared/lang/<code>/help/<page>.md)
     void open_runner(const std::string& role, const std::string& pid);   // procedure runner (Q1)
     void open_calibration(const std::string& role);                      // calibration DB (Q4)

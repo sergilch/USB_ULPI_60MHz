@@ -828,6 +828,11 @@ bool MdiBegin(const char* title, bool* open, MdiState& st, ImVec2 default_pos, I
     g_mdi.push_back({w, &st, title, open});
     if (!vis) return true;   // MdiEnd still to be called
     bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    // Ctrl+F4 closes the active window (also with its system menu open), not behind a modal dialog
+    if (focused && open && !ImGui::GetTopMostPopupModal() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F4)) {
+        actionlog::write("key", "Ctrl+F4");
+        *open = false;
+    }
     ImRect wr = w->Rect();
     ImRect tr(ImVec2(wr.Min.x + fw, wr.Min.y + fw), ImVec2(wr.Max.x - fw, wr.Min.y + fw + th));
     ImDrawList* dl = w->DrawList;
