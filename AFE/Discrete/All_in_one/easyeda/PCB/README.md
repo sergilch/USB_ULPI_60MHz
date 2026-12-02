@@ -33,12 +33,13 @@ Each step rewrites the JSON and keeps the earlier steps' copper, so run them in 
 - every part is on the board, clear of the holes and of other parts (through-hole parts count on both sides);
 - no bottom-side part is over the carrier;
 - every routed track / arc / via is on a net and at least 0.152 mm from copper of other nets on its layer and from unplated holes. This uses exact geometry, with oval pads as capsules;
+- every track, via, pad and hole is inside the outline and at least 0.2 mm from it (smallest now 0.253 mm);
 - every designator is at least 0.15 mm from the pads and holes of its side, inside the outline and clear of the other designators (`place_labels.check`).
 
 The file was also loaded into EasyEDA Std 6.5.61 (desktop) through its source API, the path *File Source → Create New Document* uses:
 - **Parsed:** 614 footprints, 108 of them on the bottom, and 1985 pads, 1925 of them on nets, matching the netlist.
 - **J1:** pins C1, C40, D1, G1 and H1 land at the measured coordinates.
-- **DRC (finished board, after the pour):** **no errors**: no clearance or connection errors, and no incomplete connections (`export_fab.py`, `build/fab/fab_report.txt`). The Gerber check passes: 1424 vias, 77 plated holes, 4 unplated, outline 159.0 × 130.0 mm, both GND planes filled.
+- **DRC (finished board, after the pour):** **no errors**: no clearance or connection errors, and no incomplete connections (`export_fab.py`, `build/fab/fab_report.txt`). The Gerber check passes: 1424 vias, 77 plated holes, 4 unplated, outline 159.0 × 131.0 mm, both GND planes filled.
 
 ## Open it
 
@@ -63,9 +64,9 @@ These positions were measured from the drawing's vector data and agree with its 
 | XADC header J2 (tall, keep clear) | about x 137–153, y 106–114 |
 
 - **J1 (ASP-134604-01)** is on the **bottom** side, with pin C1 over the carrier's C1. The stack height is 10 mm (VITA 57.1).
-- **Outline, 159 × 130 mm:**
+- **Outline, 159 × 131 mm:**
   - a strip over the carrier around J1, x 143–160.5, y 30.31–104.31;
-  - the main body hanging past the ZedBoard's right edge, x 160.5–302, y 2.31–132.31.
+  - the main body hanging past the ZedBoard's right edge, x 160.5–302, y 2.31–133.31. The top edge was moved up by 1 mm (from 132.31) at the fab's request: four vias north of U305 sat on it. No part moved. Two vias near other edges were moved inward by hand: MUXOUT_F by 0.15 mm to (143.52, 81.11), +5V_A_PLL by 0.2 mm to (161.17, 104.76), both in x and y; a re-run of the router does not reproduce this.
 
   The first layout was 119 mm wide (body to x = 262). Neither router could finish it: the nets around the dense fine-pitch ICs of the CDR / PLL blocks stayed open. A spacing study (`BOARD_DX` = body width added, `GAP_PART` = gap between parts, `RING` = free ring around fine-pitch parts, all environment variables of `gen_pcb.py`) chose 159 mm with 1.0 / 1.0 mm gaps. That is now the default; `BOARD_DX=0 GAP_PART=0.5 RING=0.7` gives the old 119 mm placement.
 
@@ -74,7 +75,7 @@ These positions were measured from the drawing's vector data and agree with its 
   - 2 × Ø2.7 mm plated (GND) at the carrier standoffs, for M2.5 × 10 mm standoffs;
   - 4 × Ø3.2 mm plated (GND) in the body corners, for support posts.
 
-  The board is held by the FMC connector at one end. **Support the far end**, for example with posts from the bench or a base plate that also carries the ZedBoard. Do not let J1 carry a 159 × 130 mm lever.
+  The board is held by the FMC connector at one end. **Support the far end**, for example with posts from the bench or a base plate that also carries the ZedBoard. Do not let J1 carry a 159 × 131 mm lever.
 - **No bottom-side parts over the carrier** (x < 160.5).
 
 ## Placement
@@ -195,7 +196,7 @@ Result (`labels_report.txt`): 613 of 614 placed (596 at 1.0 mm, 17 at 0.8 mm), *
 
 | Script | Output (`build/`, not in git) |
 |---|---|
-| `export_fab.py` | `fab/usb_aio_board_gerber.zip` (EasyEDA's own Gerber / drill export, Document layer and order note removed), `usb_aio_board_bom.csv` (JLC: Comment, Designator, Footprint, LCSC Part #), `usb_aio_board_cpl.csv` (pick and place, EasyEDA centroids), `fab_report.txt`. Runs `check_pcb.py`, pours the planes and runs EasyEDA's DRC first (stops on errors unless `--allow-drc`), then checks the files independently: layers, format, outline 159.0 × 130.0 mm, drill counts, filled planes. |
+| `export_fab.py` | `fab/usb_aio_board_gerber.zip` (EasyEDA's own Gerber / drill export, Document layer and order note removed), `usb_aio_board_bom.csv` (JLC: Comment, Designator, Footprint, LCSC Part #), `usb_aio_board_cpl.csv` (pick and place, EasyEDA centroids), `fab_report.txt`. Runs `check_pcb.py`, pours the planes and runs EasyEDA's DRC first (stops on errors unless `--allow-drc`), then checks the files independently: layers, format, outline 159.0 × 131.0 mm, drill counts, filled planes. |
 | `export_assembly.py` | `fab/usb_aio_board_BOM.xlsx` (sheet *BOM*: Name, Designator, Footprint, Supplier Part (LCSC)) and `fab/usb_aio_board_coordinates.xlsx` (Designator, Footprint, Mid / Ref / Pad X Y, Layer T/B, Rotation, Comment): the assembly house's format (`BOM-example.xlsx`, `coordinate-example.xlsx`). Coordinates are EasyEDA's pick and place (Pad = pin 1, J1 pin C01), in the Gerber origin, checked against the board JSON. DNP parts of the schematic BOM are left out; `assembly_report.txt` lists them and the parts without an LCSC number. `--pnp build/fab/pnp_easyeda.json` reruns without EasyEDA. |
 | `gen_assembly.py` | `fab/usb_aio_board_assembly.pdf`, A3, 16 sheets: top / bottom overview (bottom mirrored, as seen from below), 2 × 2 enlarged tiles per side, parts list with the sheet of each part. Pin 1 marked on polarized parts. Needs `rsvg-convert`. |
 | `gen_3d.py` | `3d/usb_aio_board_3d.glb` (glTF 2.0), `usb_aio_board_3d.html` (self-contained WebGL viewer), `render_{iso,top,bottom,isob,front}.png`. Board textures from the real copper / mask / silkscreen; parts as simple bodies (heights from the 3D-model names). |

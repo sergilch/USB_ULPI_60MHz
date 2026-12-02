@@ -111,7 +111,7 @@ The design is PL-only (no PS7 instance). Load the bitstream over JTAG; setting t
 | `easyeda/usb_aio_board_sch.json` | EasyEDA Std project source, 17 sheets |
 | `easyeda/netlist.csv` | ref, pin, pin name, net, sheet, block |
 | `easyeda/fmc_pinmap.csv` | merged FMC pin map, old pins, ZedBoard package pins / banks / I/O standards, free pins, dropped FMC signals |
-| `easyeda/PCB/` | PCB (EasyEDA Std): `gen_pcb.py` → `usb_aio_board_pcb.json` (119 × 130 mm, 6 layers, J1 on the bottom at the ZedBoard FMC position, all parts placed, unrouted), `check_pcb.py`, `placement.csv`, preview; see `easyeda/PCB/README.md` |
+| `easyeda/PCB/` | PCB (EasyEDA Std): `gen_pcb.py` → `usb_aio_board_pcb.json` (159 × 131 mm, 6 layers, J1 on the bottom at the ZedBoard FMC position, all parts placed, unrouted), `check_pcb.py`, `placement.csv`, preview; see `easyeda/PCB/README.md` |
 | `bom/aio_board_bom.csv`, `bom/aio_board_bom_jlcpcb.csv` | BOM (with a Blocks column) and JLCPCB assembly BOM |
 | `fpga/rtl/` | `aio_fpga_top.v` (ZedBoard top), `aio_tx_blk.v` / `aio_rx_blk.v` / `aio_pll_blk.v` / `aio_cdr_blk.v` (block bodies), `aio_glue.v` (UART select, SPI arbiter) |
 | `fpga/gen_xdc.py`, `fpga/constraints/aio_zedboard.xdc` | XDC generator and the generated ZedBoard constraints |

@@ -16,7 +16,7 @@ Y up; DOC/ZedBoard_RevC.1_MechDrawing.pdf, measured from the vector data):
 The mezzanine's J1 (ASP-134604-01) is on its BOTTOM side, pin C1 over the
 carrier's C1.  Outline: a strip over the carrier around J1 (x 143..160.5,
 y 30.31..104.31) and the main body off the ZedBoard edge (x 160.5..262,
-y 2.31..132.31).  No bottom-side parts over the carrier.
+y 2.31..133.31).  No bottom-side parts over the carrier.
 
   python3 gen_pcb.py            -> usb_aio_board_pcb.json, placement.csv, preview.svg
 """
@@ -60,7 +60,8 @@ ZED_W, ZED_H = 160.02, 134.62
 J1_C1 = (149.25, 43.18)
 STANDOFFS = [(154.38, 35.81), (154.38, 98.81)]           # carrier M2.5 standoffs
 STRIP = (143.0, 160.5, 30.31, 104.31)                     # over the carrier
-BODY = (160.5, 262.0, 2.31, 132.31)                       # off the ZedBoard edge
+BODY = (160.5, 262.0, 2.31, 133.31)                       # off the ZedBoard edge; top: 1 mm
+# past the PLL / RX regions (vias escape north of U305)
 SUPPORTS = [(165.0, 6.81), (165.0, 127.81), (257.5, 6.81), (257.5, 127.81)]
 OUTLINE = [(STRIP[0], STRIP[2]), (BODY[0], STRIP[2]), (BODY[0], BODY[2]), (BODY[1], BODY[2]),
            (BODY[1], BODY[3]), (BODY[0], BODY[3]), (BODY[0], STRIP[3]), (STRIP[0], STRIP[3])]

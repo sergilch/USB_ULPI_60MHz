@@ -15,7 +15,7 @@ Fabrication -> PCB Fabrication File (Gerber) -> Generate Gerber writes:
   4. the zip is repacked for the fab: the Document layer (ZedBoard outline /
      FMC area, reference only) and EasyEDA's order note are left out
   5. the files are checked independently: every expected layer present and
-     complete (format, units, M02 / M30), the outline 159.0 x 130.0 mm, the
+     complete (format, units, M02 / M30), the outline 159.0 x 131.0 mm, the
      drill hit counts equal to the board's vias, plated pads and holes, the GND
      planes filled (regions on Inner1 / Inner4)
   6. BOM (JLC format: Comment, Designator, Footprint, LCSC Part #) from the

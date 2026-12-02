@@ -6,6 +6,7 @@ Re-reads the generated EasyEDA document (not the generator's data) and checks:
   - every pin of ../netlist.csv is a pad of its part, on the same net, and no
     pad carries a net the netlist does not give it
   - J1 pads: C1 / C40 / D1 / G1 / H1 at the measured carrier positions (bottom side)
+  - routed copper, pads and holes inside the outline, at least 0.2 mm from it
   - every part (pad + graphics bbox) is on the board, clear of the outline by
     0.3 mm, of the mounting-hole keep-outs, and of parts on the same side
   - no bottom-side part over the carrier (x < 160.5)
@@ -30,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MM = 1 / 0.254
 OX, OY = 4000.0, 3600.0
 STRIP = (143.0, 160.5, 30.31, 104.31)
-BODY = (160.5, 262.0 + float(os.environ.get("BOARD_DX", "40")), 2.31, 132.31)   # gen_pcb BOARD_DX
+BODY = (160.5, 262.0 + float(os.environ.get("BOARD_DX", "40")), 2.31, 133.31)   # gen_pcb BOARD_DX
 
 
 def zb(x, y):
@@ -159,6 +160,7 @@ def main():
                 err.append("%s overlaps %s (%s side)" % (a, b, parts[a]["side"]))
 
     err += copper_clearance(doc)
+    err += copper_edge(doc)
     import place_labels                    # designators: clear of pads / edge / each other
     err += ["designator " + x for x in place_labels.check(doc)[1]]
     preview(doc, parts, rects, holes)
@@ -204,6 +206,47 @@ def copper_clearance(doc):
                     n, name, n2 or "no net", a[0], a[1], L))
     print("routed copper: %d track / arc segments / via layers checked" % len(segs))
     return err
+
+
+EDGE_CU = 0.2 - 1e-3          # mm, copper to the board edge (common fab minimum, routed edge)
+
+
+def copper_edge(doc):
+    """tracks / arcs / vias / pads / holes inside the outline, EDGE_CU from it.  The
+    GND areas are not checked: EasyEDA pours them with their own clearance."""
+    ol = []
+    for s in doc["shape"]:
+        f = s.split("~")
+        if f[0] == "TRACK" and f[2] == "10":
+            v = nums(f[4])
+            ol = [pcbgeo.zb(v[i], v[i + 1]) for i in range(0, len(v) - 1, 2)]
+    if len(ol) < 4:
+        return ["no board outline"]
+    edges = list(zip(ol, ol[1:] + ol[:1]))
+    segs, pads = pcbgeo.parse(doc)
+    found, least = {}, 1e9
+
+    def check(gap, p, what):
+        nonlocal least
+        if not pcbgeo.inside(p, ol):
+            gap = min(gap, -0.001)
+        least = min(least, gap)
+        if gap < EDGE_CU and gap < found.get(what, (1e9,))[0]:
+            found[what] = (gap, p)
+
+    for L, n, a, b, h, ow in segs:
+        check(min(pcbgeo.ss(a, b, p, q) for p, q in edges) - h, a,
+              "%s %s" % (n, "via" if a == b else "track"))
+    for L, n, shp, name in pads:
+        if shp[0] == "cap":
+            check(min(pcbgeo.ss(shp[1], shp[2], p, q) for p, q in edges) - shp[3], shp[1], "pad " + name)
+        else:
+            pl = shp[1]
+            check(min(pcbgeo.ss(pl[k], pl[(k + 1) % len(pl)], p, q)
+                      for k in range(len(pl)) for p, q in edges), pl[0], "pad " + name)
+    print("copper to board edge: smallest %.3f mm" % least)
+    return ["%s %.3f mm from the board edge at (%.2f, %.2f)" % (w, g, *p)
+            for w, (g, p) in sorted(found.items())]
 
 
 COL = {"TX": "#d9534f", "RX": "#f0ad4e", "PLL": "#5cb85c", "CDR": "#5bc0de", "common": "#999999"}
