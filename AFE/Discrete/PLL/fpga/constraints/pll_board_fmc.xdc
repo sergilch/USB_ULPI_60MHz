@@ -64,10 +64,11 @@ create_generated_clock -name clk60_gen -source [get_ports clk_bit_a_p] -divide_b
     [get_pins -hierarchical -filter {NAME =~ *u_cg*clk60_reg/Q}]
 # The 60 <-> 480 boundary of usb_clk_gen: transfers on ld (E4), as in
 # constraints/usb_phy.sdc of the PHY (multicycle 4 / 3).
-set_multicycle_path -setup 4 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
-set_multicycle_path -hold  3 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
-set_multicycle_path -setup 4 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen] -end
-set_multicycle_path -hold  3 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen] -end
+# counted in clk_bit_a cycles (4 = 8.33 ns): -end towards clk_bit_a, -start from it
+set_multicycle_path -setup -end   4 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
+set_multicycle_path -hold  -end   3 -from [get_clocks clk60_gen] -to [get_clocks clk_bit_a]
+set_multicycle_path -setup -start 4 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen]
+set_multicycle_path -hold  -start 3 -from [get_clocks clk_bit_a] -to [get_clocks clk60_gen]
 # Everything else between clock domains goes through 2-FF synchronizers / toggle flags.
 set_clock_groups -asynchronous \
     -group [get_clocks -include_generated_clocks clk_bit_a] \
