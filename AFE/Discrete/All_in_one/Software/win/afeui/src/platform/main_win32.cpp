@@ -43,6 +43,7 @@
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
 #include "implot.h"
+#include "resource.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -309,7 +310,14 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR, int show) {
     wc.style = CS_CLASSDC;
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
-    wc.hIcon = LoadIconW(nullptr, reinterpret_cast<LPCWSTR>(IDI_APPLICATION));
+    // the icon of the taskbar / Alt+Tab (large) and of the title bar (small); res/afebench.rc
+    // (no LR_SHARED: its cache ignores the size, the second call would return the large icon)
+    auto load_icon = [inst](int cx, int cy) {
+        return static_cast<HICON>(LoadImageW(inst, MAKEINTRESOURCEW(IDI_AFEBENCH), IMAGE_ICON, GetSystemMetrics(cx),
+                                             GetSystemMetrics(cy), LR_DEFAULTCOLOR));
+    };
+    wc.hIcon = load_icon(SM_CXICON, SM_CYICON);
+    wc.hIconSm = load_icon(SM_CXSMICON, SM_CYSMICON);
     wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
     wc.lpszClassName = L"AfeTestBench";
     RegisterClassExW(&wc);

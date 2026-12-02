@@ -1,0 +1,4 @@
+// afebench.rc - resources of afebench.exe: the program icon (drawn by make_icon.py)
+#include "resource.h"
+
+IDI_AFEBENCH ICON "afebench.ico"

@@ -16,10 +16,15 @@ target_link_libraries(afeui_shots PRIVATE afeui_lib)
 target_compile_options(afeui_shots PRIVATE ${AFE_WARN})
 
 if(WIN32)
-  add_executable(afebench WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/main_win32.cpp)
+  enable_language(RC)
+  add_executable(afebench WIN32 ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/main_win32.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/res/afebench.rc)   # program icon
+  set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/res/afebench.rc PROPERTIES
+                              OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/res/afebench.ico)
+  target_include_directories(afebench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/res)
   target_link_libraries(afebench PRIVATE afeui_lib imgui_win32 comdlg32 shell32 ole32 dbghelp)
   target_compile_definitions(afebench PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-  target_compile_options(afebench PRIVATE ${AFE_WARN})
+  target_compile_options(afebench PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${AFE_WARN}>")
   # installed copy: afebench.exe with shared\ (fonts, JSON, languages and help) beside it
   add_custom_command(TARGET afebench POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${AFE_SOFTWARE_DIR}/shared/fonts $<TARGET_FILE_DIR:afebench>/shared/fonts

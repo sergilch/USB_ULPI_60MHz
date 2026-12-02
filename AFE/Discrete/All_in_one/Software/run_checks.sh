@@ -7,7 +7,7 @@
 #                            shots (win/afeui/shots; afeui_shots --update to accept changes)
 #   JOBS=n ./run_checks.sh   parallel C++ build jobs (default 2)
 #
-# Needs python3 + PyYAML; iverilog / vvp, g++, cmake (the steps skip what is missing).
+# Needs python3 + PyYAML (numpy for the scope tests, else skipped); iverilog / vvp, g++, cmake (the steps skip what is missing).
 # The C++ tests need GoogleTest (system package, else CMake fetches it); the UI build
 # fetches Dear ImGui, ImPlot, FreeType and stb (pinned, win/third_party).
 # Prints CHECKS PASSED / CHECKS FAILED; exit code 0 / 1.
@@ -39,6 +39,9 @@ step "golden data up to date (proto/make_golden.py --check)"
 
 step "language files and help pages (shared/check_lang.py)"
 if lang=$(python3 shared/check_lang.py); then echo "$lang" | tail -1; else echo "$lang"; fail=1; fi
+
+step "program icon up to date (win/afeui/res/make_icon.py --check)"
+python3 win/afeui/res/make_icon.py --check || fail=1
 
 step "C++ core: build + GoogleTest (win/, build/win)"
 built=0
