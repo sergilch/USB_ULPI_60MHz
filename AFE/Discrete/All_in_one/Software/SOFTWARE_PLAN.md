@@ -4,7 +4,7 @@ Status: **rev 0.6 (2026-11-30)**. S0 (register maps, limits), S1 (Python transpo
 
 The software tests the discrete USB 2.0 AFE board (`../README.md`), which has four blocks: TX, RX, PLL and CDR. Each board sits on a ZedBoard, and the PC reaches each ZedBoard through its own COM port (a CH340 USB-UART adapter on PMOD JA).
 
-The bench has **two setups** (board A and board B, each an AFE board on its own ZedBoard). Their USB-C receptacles are linked by a USB-C ↔ USB-C cable, and one PC controls both (section 1.3). An oscilloscope is to be added for eye diagrams (section 3.10).
+The bench has **two setups** (board A and board B, each an AFE board on its own ZedBoard). Their USB-C receptacles are linked by a USB-C ↔ USB-C cable, and one PC controls both (section 1.3). A Tektronix TDS7404 oscilloscope is added for eye diagrams (section 3.10).
 
 - **Target:** Windows 10/11 x64, C++20, Microsoft Visual Studio 2022.
 - **UI:** a Windows 3.11-style skin (section 6).
@@ -291,6 +291,16 @@ The scope module is vendor-independent: the analysis works on waveform files, an
 | Record length, interface | — | ≥ 1 Mpts per channel; segmented memory helps for packet bursts | SCPI over LAN or USB-TMC, waveform export in binary or CSV |
 
 The analysis (E3–E6) is written and tested against synthetic waveforms and the SPICE results before the scope arrives. Only E2 depends on the scope model.
+
+**Chosen (2026-12-03): Tektronix TDS7404**, connected over LAN (VXI-11): 4 GHz, 10 GS/s on two channels, 100 ps rise time (user manual). All inputs are 50 Ω (TekConnect):
+
+| Adapter | Use |
+|---|---|
+| TCA-SMA (50 Ω, full bandwidth) | HS eye, edges, mask; `--load 50`, the receiving board's HS_TERM_EN off. Never for FS / LS |
+| 2 × P7240 (20 kΩ, 4 GHz, ±2 V around the offset), one per wire | HS on the live link (termination sweep), FS / LS |
+| TCA-1MEG (1 MΩ, 500 MHz), one per wire | FS / LS. An HS eye through it is indicative only (SR15): the study reads a 595 ps edge as 916 ps |
+
+Probes and adapters are to be ordered (2026-12-03: P7240 or what is in stock, TCA-1MEG, TCA-SMA). The driver needs two single-ended channels; a single differential probe (P7330) works through CSV files only (`scope hs --diff`).
 
 ---
 
@@ -590,7 +600,7 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | S5 | C++ UI: main window, block windows, console, plots, capture viewer, Win 3.11 skin + modern skin, font licensing | All of section 3.1–3.7 usable in the GUI; skin review against a reference screenshot set | 4 pw | **done on Linux** (2026-12-01): see 11.4; every 3.1–3.7 function reachable in the GUI (D10 added to the core); 10 reference shots compared pixel-exact in `run_checks.sh`; threaded worker tests clean under ASan / UBSan / TSan. **Open:** the Win32 / D3D11 program and the MSVC build were not compiled here (no Windows toolchain) |
 | S6 | Localization (EN, RU), procedure runner GUI, reports (HTML), calibration DB, help pages | `check_lang.py` clean; complete report of one board in both languages | 2 pw | **done on Linux** (2026-12-01): see 11.5; LANG CHECK PASSED (EN / RU, 8 help pages, in `run_checks.sh`); the board bring-up run (X-5) and the Y9 two-board report render completely in EN, RU and the pseudo-language (GoogleTest: no missing text, no English fallback); 14 reference shots incl. RU, pseudo-language, runner, calibration and help. **Open:** opening reports in the browser (`ShellExecuteW`) is in the uncompiled Win32 program |
 | S7 | Hardware validation of the GUI, installer (per-user, no admin rights; optionally signed), user guide | Release 1.0 tag; every procedure run on one real board | 1–2 pw | open |
-| S8 | Oscilloscope module: E1, E3–E9 in Python first (synthetic waveforms, SPICE results), then in C++ (`afescope`); E2 driver for the chosen scope once it is available | Mask test and edge measurements agree with synthetic waveforms of known parameters; one live HS eye of board A and board B in the report | 3 pw (+0.5 pw per scope family) | **in progress** (2026-12-02): Python part done except the live driver: E1 (CSV), E3–E9, see 11.6; open: E2 and the C++ `afescope` |
+| S8 | Oscilloscope module: E1, E3–E9 in Python first (synthetic waveforms, SPICE results), then in C++ (`afescope`); E2 driver for the chosen scope once it is available | Mask test and edge measurements agree with synthetic waveforms of known parameters; one live HS eye of board A and board B in the report | 3 pw (+0.5 pw per scope family) | **in progress** (2026-12-02): Python part done: E1 (CSV), E2 for the TDS7404 (simulated instrument only, not yet run on the scope), E3–E9, see 11.6; open: E2 on the real scope and the C++ `afescope` |
 | S9 (later) | Further instruments (DMM, counter, pattern generator) for the remaining [M] steps; scripting console | — | open-ended | idea |
 | FW-6 | `PULLUP` on `uart_rxd`, before the first bring-up | XDC regenerated (done); bitstream rebuild in Vivado (open, not available here) | < 0.1 pw | **XDC done**, bitstream open |
 | FW-1, 3, 7 | Block select over the UART, command timeout, dump CRC (section 10) | `tb_aio_fpga_top` PASSED with the new checks 8–10, `run_checks.sh`; bitstream build in Vivado open, not tried on hardware | 0.5 pw | **RTL, Python, C++ done** (2026-12-02), bitstream open |
@@ -711,7 +721,7 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 
 ### 11.6 S8, Python part
 
-- **`proto/afebench/scope/`** (needs numpy; the rest of the prototype does not): `waveform.py` (CSV import with vendor headers, ngspice import, deskew, sin(x)/x interpolation), `hs.py` (clock recovery per packet, eye, mask test, E5), `fsls.py` (E6), `draw.py` (eye SVG with embedded density PNG), `synth.py` (test signals, scope front-end model), `study.py` (scope comparison), `driver.py` (`IScope`; waveforms from files, from a folder, simulated), `runs.py` (E7, E8).
+- **`proto/afebench/scope/`** (needs numpy; the rest of the prototype does not): `waveform.py` (CSV import with vendor headers, ngspice import, deskew, sin(x)/x interpolation), `hs.py` (clock recovery per packet, eye, mask test, E5), `fsls.py` (E6), `draw.py` (eye SVG with embedded density PNG), `synth.py` (test signals, scope front-end model), `study.py` (scope comparison), `driver.py` (`IScope`; waveforms from files, from a folder, simulated), `tek.py` + `vxi11.py` (E2), `runs.py` (E7, E8).
 - **CLI:** `afebench_cli.py scope hs | fsls | compare | study` (files) and `PORT scope-run eye | amp | lead | fs | ls` (runs). `--load 50` corrects the level when 50 Ω inputs are the far-end load (factor 0.95, with the 45 Ω near-end termination on); `--bw` marks results below 2.5 GHz as indicative (SR15).
 - **Masks:** `shared/scope/usb_hs_masks.json`. Only the hexagon and ±525 mV line of template 1 agree with another document in the repository (the eye figure of tx_board.md). **Templates 2–4 and the second peak level still have to be compared with USB 2.0 §7.1.2.2**; results for 2–4 carry a note until `confirmed` is filled in.
 - **Acceptance so far** (`tests/test_scope.py`, 28 tests): synthetic HS / FS / LS signals of known parameters; the SPICE waveforms of the transmitter give the values of `Transmitter/sim` (HS rise within 5 ps, jitter within 5 ps, level within 2 mV; FS / LS edges within 3 %, FS fall 4 % because of a different level definition, see `fsls.py`). The SPICE tests are skipped where the uncommitted `wave.txt` files are missing.
@@ -720,6 +730,8 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
 | Scope | Rise reads | Eye height | Jitter p-p | Margin to template 1 |
 |---|---|---|---|---|
 | ideal | 595 ps | 730 mV | 83 ps | 13.7 % |
+| **TDS7404** (4 GHz, 10 GS/s), 50 Ω inputs | 609 ps | 719 mV | 91 ps | 12.3 % |
+| TDS7404 + TCA-1MEG (500 MHz) | 916 ps | 705 mV | 95 ps | 12.2 % |
 | DSO9254A, DPO7254 (2.5 GHz, 20 GS/s) | 611 ps | 719 mV | 91 ps | 12.9 % |
 | DSO9104A (1 GHz, 20 GS/s) | 645 ps | 714 mV | 92 ps | 12.6 % |
 | DPO7104 (1 GHz, 10 GS/s) | 693 ps | 713 mV | 90 ps | 12.1 % |
@@ -730,11 +742,12 @@ Effort is in person-weeks (pw) for one developer, as a rough estimate.
   The rise time is the sensitive value. Its limit is a minimum (500 ps), so a slow scope **hides** a violation: a 400 ps edge reads as a pass on the 1 GHz MDO34 and as a fail on the DSO9254A (tested).
 - **E7 (`runs.py`):** eye at the present settings; eye per TX_AMP (code nearest 400 mV, mV per DAC code into the calibration DB); per TX_LEAD / TX_LAG (measured J lead and EOP length in bits); per termination combination of two boards (`runs.term_sweep`, high-impedance probe only, Python call, no CLI command yet); FS / LS run. Every run restores the registers it changed and stops the TX, also after an error. Without E2 the runs already work with **any scope** through `--folder DIR`: the operator saves each acquisition as CSV, the program takes the new file. On the emulator a simulated scope answers; it draws the HS packet from the emulated level, lead and lag, but its edge time and jitter are constants, so it tests the software, not the transmitter.
 - **E8:** `scope compare` (table, differences to the first eye, two-colour overlay SVG); `runs.compare(..., digital=)` adds the jitter of the digital eye (X12).
-- **Open in S8:** E2 (driver, waits for the scope; with the vendor's binary formats), the C++ port `afescope` and its window, eye images in the HTML report.
+- **E2 (2026-12-03), TDS7404:** `vxi11.py` (VXI-11 client, standard library only) and `tek.py` (`TekTDS`: setup for HS / FS / LS, single acquisition, `CURVe?` download); CLI `scope-run ... --tek HOST [--tek-device inst0] [--tek-channels 1 2]`. Real-time sampling is forced; no trigger, a too low rate, a too short record, clipping and FS / LS on 50 Ω inputs are errors. Commands from the TDS7000 online programmer manual. Tested only against a simulated instrument (`tests/test_scope_tek.py`), **not yet on the scope**. On the scope the server is switched on in Utilities → LAN Server Status.
+- **Open in S8:** the first run of E2 on the TDS7404 (port mapper lookup, VXI-11 device name, probe ID strings), screenshots, the Tektronix `.wfm` import (CSV works), the C++ port `afescope` and its window, eye images in the HTML report.
 
 Total for v1.0: about **22–25 pw** (two-board support +2.5 pw, oscilloscope module +3 pw, longer bring-up).
 
-Critical path: the PCB arrival → S3. S0–S2b should be finished before the boards are assembled. S8 runs in parallel to S4–S6; only its live driver (E2) waits for the scope.
+Critical path: the PCB arrival → S3. S0–S2b should be finished before the boards are assembled. S8 runs in parallel to S4–S6; only the test of its live driver (E2) waits for the scope.
 
 ---
 
@@ -777,4 +790,4 @@ Bench setup (from the user, 2026-11-30):
 
 - Two ZedBoards with two AFE boards, linked by a USB-C ↔ USB-C cable, controlled from one PC.
 - CH340 USB-UART adapters (921600 Bd) on PMOD JA.
-- An oscilloscope for eye diagrams is still to be chosen; section 3.10 lists what it should be able to do.
+- The oscilloscope is a Tektronix TDS7404 on the LAN (section 3.10); the probes / adapters are still to be confirmed.

@@ -20,6 +20,8 @@ SCOPES = {
     "DSO9104A": (1e9, 20e9, 253e-12),
     "DPO7254": (2.5e9, 20e9, 140e-12),          # 0.35 / bandwidth, not from a data sheet
     "DSO9254A": (2.5e9, 20e9, 142e-12),
+    "TDS7404": (4e9, 10e9, 100e-12),            # the bench scope, 50 ohm inputs (TCA-SMA)
+    "TDS7404 + TCA-1MEG": (500e6, 10e9, 700e-12),   # 0.35 / bandwidth, not from a data sheet
 }
 SPICE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "..",
                                       "Transmitter", "sim", "results", "eye_BFT92", "wave.txt"))

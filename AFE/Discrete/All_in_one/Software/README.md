@@ -16,7 +16,7 @@ Windows 10/11 x64 application (C++20, Visual Studio 2022, Dear ImGui + ImPlot wi
 | S4 C++ core `afecore` | **done**: full port; 41 GoogleTest tests; byte-exact parity with the prototype on 12 golden scenarios (replay and C++ emulator), including procedures and two boards |
 | S5 C++ UI `afeui` | **done** (Linux-verified part): MDI application with the Windows 3.11 and modern skins, all section 3.1–3.7 functions (D10 newly added to the core: 42 core tests); skin review = 10 reference screenshots compared pixel-exact by `run_checks.sh`; threaded worker tests (also clean under ASan / UBSan / TSan). The Win32 / Direct3D 11 program `afebench.exe` is written but not yet compiled (no Windows toolchain here) |
 | S6 localization, runner, reports, calibration, help | **done** (Linux-verified part): EN / RU with run-time switch and pseudo-language, `shared/check_lang.py` clean; procedure runner window; HTML reports (run, result, Y9) in either language, also `afereport`; calibration window with apply; WinHelp-style help (F1). 53 core tests, 14 reference shots |
-| S8 oscilloscope module | **in progress**: Python part done except the live driver (CSV import, HS eye with mask test, HS and FS / LS measurements, automated TX runs with any scope through a folder, overlays, scope comparison); open: live driver, C++ |
+| S8 oscilloscope module | **in progress**: Python part done (TDS7404 driver over LAN, tested only on a simulated instrument; CSV import, HS eye with mask test, HS and FS / LS measurements, automated TX runs with any scope through a folder, overlays, scope comparison); open: first run on the scope, C++ |
 
 ## Layout
 

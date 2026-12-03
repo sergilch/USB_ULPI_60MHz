@@ -26,9 +26,10 @@ REGISTERS (the block the switches select answers)
     reset-check [BLOCK ...]            RW registers against their reset values (R5)
     profile save|apply|diff|check FILE [--blocks TX RX ...]   (C8, C12)
 OSCILLOSCOPE RUNS (E7; needs numpy)
-    scope-run eye|amp|lead|fs|ls [--folder DIR] [--bw HZ] [--load 50] [--svg F]
+    scope-run eye|amp|lead|fs|ls [--folder DIR | --tek HOST] [--bw HZ] [--load 50] [--svg F]
                                        TX runs, the operator saves each acquisition as CSV
-                                       into DIR; PORT emu: a simulated scope
+                                       into DIR; --tek: TDS7404 over LAN (VXI-11);
+                                       PORT emu: a simulated scope
 FUNCTIONS (section 3 of SOFTWARE_PLAN.md; results as JSON / CSV in --out)
     functions                          list them with their parameters
     run ID [key=value ...]             e.g. run P5 step=100, run D9 dwell=0.2, run X-2
@@ -347,19 +348,24 @@ def scope_cmd(argv):
 def cmd_scope_run(sess, a):
     """E7 on a connected board"""
     try:
-        from afebench.scope import draw, driver, runs, waveform
+        from afebench.scope import draw, driver, runs, tek, waveform
     except ImportError as e:
         raise SystemExit("the scope module needs numpy (pip install numpy): %s" % e)
     t = sess.link.t
     t = getattr(t, "inner", t)                             # --log wraps the transport
-    if a.folder:
+    if a.tek:
+        try:
+            scope = tek.connect(a.tek, a.tek_device, channels=tuple(a.tek_channels), bandwidth=a.bw, load_ohm=a.load)
+        except (waveform.WaveformError, ValueError) as e:
+            raise SystemExit(str(e))
+    elif a.folder:
         if not os.path.isdir(a.folder):
             raise SystemExit("scope: no folder %s" % a.folder)
         scope = driver.FolderScope(a.folder, ConsoleOperator(), a.bw, a.load)
     elif isinstance(t, EmulatorTransport):
         scope = driver.SimScope(t.board)
     else:
-        raise SystemExit("scope-run on a real board needs --folder DIR (no live scope driver yet)")
+        raise SystemExit("scope-run on a real board needs --tek HOST or --folder DIR")
     n = {} if a.n is None else {"acquisitions": a.n}
     try:
         if a.what == "eye":
@@ -375,6 +381,8 @@ def cmd_scope_run(sess, a):
         return runs.fsls_run(sess, scope, a.what.upper())
     except waveform.WaveformError as e:
         raise SystemExit("scope: %s" % e)
+    finally:
+        scope.close()
 
 
 def offline(argv):
@@ -531,7 +539,11 @@ def main(argv=None):
     s.add_argument("params", nargs="*")
     s = sp.add_parser("scope-run")
     s.add_argument("what", choices=("eye", "amp", "lead", "fs", "ls"))
-    s.add_argument("--folder", help="the operator saves each acquisition as CSV here")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--folder", help="the operator saves each acquisition as CSV here")
+    g.add_argument("--tek", metavar="HOST", help="Tektronix TDS7404 at this address (VXI-11)")
+    s.add_argument("--tek-device", default="inst0", help="VXI-11 device name of the scope")
+    s.add_argument("--tek-channels", type=int, nargs=2, default=[1, 2], metavar=("DP", "DM"))
     s.add_argument("--bw", type=float, help="scope + probe bandwidth in Hz")
     s.add_argument("--load", type=float, help="scope input resistance per wire when it is the far-end load")
     s.add_argument("--svg")

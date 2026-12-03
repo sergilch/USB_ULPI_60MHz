@@ -6,7 +6,7 @@
                  a folder; the newest new file is taken
     SimScope     the emulated board's line through synth.scope() (tests, demo)
 
-The SCPI drivers (E2) will be further subclasses.
+Live drivers (E2): tek.TekTDS (TDS7404 over VXI-11).
 """
 import glob
 import os
