@@ -28,7 +28,7 @@ The design details are in the repository: `AFE/Discrete/All_in_one/README.md` (b
 | PC | 1 | Windows 10/11 x64. Three free USB ports (2 × CH340, 1 × JTAG), Ethernet for the scope |
 | Tektronix TDS7404 | 1 | With an Ethernet cable to the PC (or a switch) |
 | TCA-SMA adapter | 2 | 50 Ω inputs for the HS eye (may come with the scope) |
-| P7240 active probe | 2 | Or a substitute, see section 8.1. One per wire (D+, D−) |
+| P7240 active probe | 2 | Or a substitute, see section 9.1. One per wire (D+, D−) |
 | TCA-1MEG adapter + passive 10× probe | 2 | Optional when two P7240 are available; for FS / LS only |
 | USB-C → SMA test fixture + 2 matched SMA cables | 1 | For the HS eye at the connector |
 | FS / LS load fixture | 1 | 50 pF per wire (LS: up to 600 pF), see the TX bring-up steps |
