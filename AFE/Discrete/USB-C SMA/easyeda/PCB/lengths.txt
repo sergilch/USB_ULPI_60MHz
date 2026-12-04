@@ -1,0 +1,8 @@
+routed lengths with rounded corners (mm, plug pad centre to SMA pad, incl. 0 ohm links)
+pair          P (mm)   N (mm)   skew (mm)
+SSTX1          56.596   56.595     0.0001
+SSRX1          34.455   34.455    -0.0001
+SSTX2          34.455   34.455    -0.0001
+SSRX2          56.596   56.595     0.0001
+DP1/DN1        50.909   50.909    -0.0000
+DP2/DN2        61.573   61.573    -0.0000

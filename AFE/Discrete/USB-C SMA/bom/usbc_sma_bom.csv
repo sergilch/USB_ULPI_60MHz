@@ -1,0 +1,19 @@
+Designator,Qty,Value,Manufacturer,MPN,LCSC,Footprint,Fitted,Note
+J1,1,USB-C plug 24P,SOFNG,MC-336,C2928940,TYPE-C-SMD_TYPEC-PLUG-24PIN,yes,"male, straddle mount: clamps a 0.7-0.8 mm board edge, rows A top / B bottom"
+J2,1,SMA SSTX1_P,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J3,1,SMA SSTX1_N,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J4,1,SMA SSRX1_P,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J5,1,SMA SSRX1_N,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J6,1,SMA SSTX2_P,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J7,1,SMA SSTX2_N,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J8,1,SMA SSRX2_P,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J9,1,SMA SSRX2_N,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J10,1,SMA DP1,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J11,1,SMA DN1,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J12,1,SMA DP2,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+J13,1,SMA DN2,HenryTech,HL3-SMA-KHD0.76,C54815025,SMA-SMD_HL3-SMA-KHD0.76,yes,"edge launch, 50 ohm, DC-18 GHz; bottom legs on the 0.8 mm spacer"
+"J14,J15,J16,J17,J18",5,Header 1x2 2.54mm,Ckmtw,Header 1x2 2.54mm,C124375,HDR-TH_2P-P2.54-V-M-1,yes,CC1 / GND; CC2 (VCONN in a cable plug) / GND; SBU1 / GND; SBU2 / GND; VBUS / GND (A4 A9 B4 B9); nothing on the fixture loads VBUS
+"R1,R2",2,0R,UNI-ROYAL,0402WGF0000TCE,C17168,R0402,yes,D+ pair A6: fitted; D- pair A7: fitted
+"R3,R4",2,0R,UNI-ROYAL,0402WGF0000TCE,C17168,R0402,DNP,D+ pair B6: DNP (receptacle ties A6-B6); D- pair B7: DNP (receptacle ties A7-B7)
+R5,1,5.1k,UNI-ROYAL,0603WAF5101T5E,C23186,R0603,DNP,"Rd: the fixture acts as a sink, a source switches VBUS on"
+R6,1,56k,UNI-ROYAL,0603WAF5602T5E,C23206,R0603,DNP,"Rp (legacy, default USB power): the fixture acts as a source"
