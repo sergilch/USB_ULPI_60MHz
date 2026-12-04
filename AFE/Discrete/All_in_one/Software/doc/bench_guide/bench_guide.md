@@ -27,10 +27,10 @@ The design details are in the repository: `AFE/Discrete/All_in_one/README.md` (b
 | USB-C ↔ USB-C cable | 1 | Passive USB 2.0 cable, about 1 m. Only for the two-board tests |
 | PC | 1 | Windows 10/11 x64. Three free USB ports (2 × CH340, 1 × JTAG), Ethernet for the scope |
 | Tektronix TDS7404 | 1 | With an Ethernet cable to the PC (or a switch) |
-| TCA-SMA adapter | 2 | 50 Ω inputs for the HS eye (may come with the scope) |
-| P7240 active probe | 2 | Or a substitute, see section 9.1. One per wire (D+, D−) |
-| TCA-1MEG adapter + passive 10× probe | 2 | Optional when two P7240 are available; for FS / LS only |
-| USB-C → SMA test fixture + 2 matched SMA cables | 1 | For the HS eye at the connector |
+| P7350 differential probe | 2 | HS on the live link (D+ − D− on one channel). One is enough; the second for the other board or as a spare |
+| P6243 active probe | 2 | One per wire (D+, D−), for FS / LS. Plugs into the scope through a TCA-BNC |
+| TCA-BNC adapter | 2 | For the P6243, or as 50 Ω BNC inputs for the HS eye through the fixture |
+| USB-C → SMA test fixture + 2 matched SMA–BNC cables | 1 | For the HS eye at the connector |
 | FS / LS load fixture | 1 | 50 pF per wire (LS: up to 600 pF), see the TX bring-up steps |
 | Digital multimeter | 1 | Rails, bias and level readings |
 | ESD mat and wrist strap | — | The RF transistors and active probes are ESD-sensitive |
@@ -193,19 +193,18 @@ The TDS7404 has only 50 Ω inputs (TekConnect). What you plug in decides what yo
 
 | Probe / adapter | Input | Bandwidth | Use |
 |---|---|---|---|
-| TCA-SMA | 50 Ω | 4 GHz | HS eye through the USB-C → SMA fixture. **Never FS / LS** |
-| P7240 (one per wire) | 20 kΩ, under 1 pF | 4 GHz | HS on the live link, and FS / LS. Linear only within ±2 V of its offset; the software sets the offset |
-| TCA-1MEG + passive 10× probe | 1 MΩ | 500 MHz | FS / LS. HS through it is indicative only |
-| P7260 (substitute for P7240) | — | 6 GHz | As P7240; use its 25X range for FS / LS |
+| P7350 (differential) | high impedance, differential | 5 GHz (scope: 4 GHz) | HS on the live link: one probe across D+ and D−, `--tek-diff CH`. No common mode, **not for FS / LS** |
+| P6243 on TCA-BNC (one per wire) | 1 MΩ, about 1 pF | 1 GHz | FS / LS. HS through it works, but edges and mask are indicative only |
+| TCA-BNC alone | 50 Ω | 4 GHz **(to confirm)** | HS eye through the USB-C → SMA fixture (SMA–BNC cables). **Never FS / LS** |
 
-The software needs **D+ and D− on two channels** (default CH1 = D+, CH2 = D−). A single differential probe (P7330) is not supported by the live driver yet.
+Default wiring: **CH1 = D+ and CH2 = D− (P6243), CH3 = P7350**. FS / LS use CH1 and CH2; with `--tek-diff 3` the HS runs use CH3 alone, the other channels off. Probe figures are from memory and are to be checked against the datasheets when the probes arrive.
 
 ### 9.2 Prepare the scope
 
 1. Switch the scope on and let it warm up for about 20 minutes. Run **Signal Path Compensation** (Utilities → Instrument Calibration) with nothing connected to the inputs.
 2. Give the scope a fixed IP address in its Windows network settings, in the same network as the PC. Check it with `ping`.
 3. On the scope, open **Utilities → LAN Server Status** and switch the server **on**. The software talks to it over VXI-11.
-4. Connect the probes or adapters to CH1 (D+) and CH2 (D−). Use SMA cables of equal length; a length difference shows up as skew between D+ and D−.
+4. Connect the TCA-BNC adapters with the P6243 to CH1 (D+) and CH2 (D−), the P7350 to CH3. For connection A, use the TCA-BNC adapters without probes and cables of equal length; a length difference shows up as skew between D+ and D−.
 5. **Close the board in the Windows program** (Board → Disconnect) before you use the command line on the same COM port: a COM port can be open in only one program.
 
 > **Input limits of the TDS7404 (50 Ω):** under 1 V RMS at settings below 100 mV/div, under 5 V RMS at 100 mV/div and above. FS / LS signals (3.3 V) must never reach a 50 Ω input. The software refuses an FS / LS run when it is told, or the scope reports, that the inputs are 50 Ω.
@@ -214,7 +213,7 @@ The software needs **D+ and D− on two channels** (default CH1 = D+, CH2 = D−
 
 ![Figure 8: The three ways to connect the scope. A: HS eye at the connector. B: HS on the live link. C: FS / LS.](img/fig5_scope.png)
 
-**A. HS eye at the connector** (TCA-SMA). Board A transmits into the fixture; the scope's 50 Ω inputs are the far-end load. Board A's termination stays on (the preset does this). Do not fit R134 / R135 at the same time.
+**A. HS eye at the connector** (TCA-BNC on CH1 / CH2, no probes). Board A transmits into the fixture; the scope's 50 Ω inputs are the far-end load. Board A's termination stays on (the preset does this). Do not fit R134 / R135 at the same time.
 
 ```
 python afebench_cli.py COM7 --serial AIO-001 scope-run eye --tek 192.168.1.50 --load 50 --bw 4e9 --svg eyeA.svg
@@ -224,20 +223,22 @@ python afebench_cli.py COM7 --serial AIO-001 scope-run lead --tek 192.168.1.50 -
 
 `eye` measures the eye at the present settings, `amp` steps the amplitude (TX_AMP) and stores mV per DAC code in the calibration, `lead` steps the packet lead and lag. `--load 50` corrects the levels from the 50 Ω scope inputs to the nominal 45 Ω load.
 
-**B. HS on the live link** (2 × P7240). Board A transmits to board B over the cable; the probe tips touch D+ and D− at board B's connector with the shortest possible ground. No `--load`:
+**B. HS on the live link** (P7350 on CH3). Board A transmits to board B over the cable; the P7350 tips touch D+ and D− at board B's connector. No `--load`:
 
 ```
-python afebench_cli.py COM7 --serial AIO-001 scope-run eye --tek 192.168.1.50 --bw 4e9 --svg eye_link.svg
+python afebench_cli.py COM7 --serial AIO-001 scope-run eye --tek 192.168.1.50 --tek-diff 3 --bw 4e9 --svg eye_link.svg
 ```
 
-**C. FS / LS** (2 × P7240 or 2 × TCA-1MEG, never TCA-SMA). Fit the FS / LS load fixture first:
+Without `--tek-diff` the eye is taken from the two P6243 (single-ended, 1 GHz): indicative only, but with the crossing common mode.
+
+**C. FS / LS** (2 × P6243 on TCA-BNC; never the bare 50 Ω TCA-BNC, never the P7350). Fit the FS / LS load fixture first:
 
 ```
 python afebench_cli.py COM7 --serial AIO-001 scope-run fs --tek 192.168.1.50
 python afebench_cli.py COM7 --serial AIO-001 scope-run ls --tek 192.168.1.50
 ```
 
-Use `--tek-channels 3 4` when D+ and D− are on other channels, and `--tek-device NAME` if the scope's VXI-11 device is not called `inst0`.
+Use `--tek-channels 2 4` when D+ and D− are on other channels, and `--tek-device NAME` if the scope's VXI-11 device is not called `inst0`.
 
 ### 9.4 Reading the results
 
@@ -279,15 +280,15 @@ Keep the results folder together with the board serial numbers; the reports refe
 | `scope: cannot connect` | Scope IP, network cable, LAN Server switched on? Try `--tek-device` with another name **(to confirm on the scope)** |
 | `scope: no trigger` | Is the TX running? Probes on the right channels? D+ on the first channel given |
 | `scope: ... clipped` | Signal larger than the screen: check the probe type and the TX amplitude |
-| `scope: ... offset` | The probe or adapter does not accept the offset the software needs (FS / LS). Use a P7240 or TCA-1MEG |
+| `scope: ... offset` | The probe or adapter does not accept the offset the software needs (FS / LS). Use the P6243 |
 | FS / LS refused | The software saw 50 Ω inputs. Use high-impedance probes |
-| HS eye results marked indicative | Bandwidth under 2.5 GHz (for example TCA-1MEG). Use TCA-SMA or P7240 |
+| HS eye results marked indicative | Bandwidth under 2.5 GHz (the P6243: 1 GHz). Use the P7350 (`--tek-diff`) or connection A |
 
 ## 12 Open points of this draft
 
 - The bring-up on the real boards (S3) has not been done. Limits and step texts may change with the first results.
 - The oscilloscope driver has not run on the TDS7404 yet: port lookup, VXI-11 device name and probe identification are to be confirmed.
-- The probes are being ordered (P7240 or the model in stock, TCA-1MEG, TCA-SMA). Section 9.1 is to be updated when they arrive.
+- The probes (2 × P7350, 2 × P6243, 2 × TCA-BNC) have not arrived. Their data in section 9.1 is to be checked against the datasheets, and the probe names the scope reports are to be confirmed.
 - The USB-C → SMA fixture and the FS / LS load fixture are not yet specified (part numbers, photos).
 - ZedBoard jumper positions (boot mode) and the JTAG port are to be confirmed against the ZedBoard documentation.
 - The last Vivado implementation run shows a hold-time violation on `clk_rx`. Check the timing report before relying on CDR results.

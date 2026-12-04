@@ -81,22 +81,22 @@ def board(x, y, label="AFE board A"):
 def scope(x, y, l1, l2):
     return box(x, y, 210, 80, "TDS7404", [l1, l2], fill="#eaf6ea", stroke="#2e7d32", ts=14, ls=12)
 b = text(30, 34, "A  HS eye at the connector (50 Ω inputs are the far-end load)", size=16, anchor="start", weight="bold")
-b += board(30, 55) + box(290, 60, 180, 60, "USB-C → SMA", ["fixture"], fill="#f3e5f5", stroke="#6a1b9a", ts=14, ls=12) + scope(640, 50, "TCA-SMA on CH1 + CH2", "50 Ω, 4 GHz")
+b += board(30, 55) + box(290, 60, 180, 60, "USB-C → SMA", ["fixture"], fill="#f3e5f5", stroke="#6a1b9a", ts=14, ls=12) + scope(640, 50, "TCA-BNC on CH1 + CH2", "50 Ω, no probes")
 b += line([(200, 90), (290, 90)], w=3) + line([(470, 80), (640, 80)], col="#6a1b9a", w=3) + line([(470, 105), (640, 105)], col="#6a1b9a", w=3)
-b += text(555, 74, "SMA D+ → CH1", size=12) + text(555, 148, "SMA D- → CH2 (matched length)", size=12)
+b += text(555, 74, "D+ → CH1", size=12) + text(555, 148, "D- → CH2 (matched length)", size=12)
 b += text(870, 85, "--load 50", size=13, anchor="start", weight="bold") + text(870, 105, "board A: HS_TERM_EN on", size=12, anchor="start")
 y0 = 190
 b += text(30, y0 + 4, "B  HS on the live link (termination sweep, far end)", size=16, anchor="start", weight="bold")
-b += board(30, y0 + 25) + board(560, y0 + 25, "AFE board B") + scope(790, y0 + 20, "2 × P7240 on CH1 + CH2", "20 kΩ, 4 GHz")
+b += board(30, y0 + 25) + board(560, y0 + 25, "AFE board B") + scope(790, y0 + 20, "P7350 on CH3", "differential, --tek-diff 3")
 b += line([(200, y0 + 60), (560, y0 + 60)], col="#c62828", w=4) + text(380, y0 + 50, "USB-C cable", col="#c62828")
 b += line([(540, y0 + 60), (540, y0 + 115), (895, y0 + 115), (895, y0 + 102)], col="#2e7d32", w=2.5, dash="4 4", arrow="a")
-b += text(700, y0 + 135, "probe tips on D+ / D- at board B's connector, short ground", size=12)
+b += text(700, y0 + 135, "P7350 tips across D+ / D- at board B's connector", size=12)
 y1 = 380
 b += text(30, y1 + 4, "C  FS / LS edges and crossover (high impedance only)", size=16, anchor="start", weight="bold")
 b += board(30, y1 + 25) + box(290, y1 + 25, 220, 70, "FS / LS fixture", ["50 pF per wire (LS: 600 pF)"], fill="#f3e5f5", stroke="#6a1b9a", ts=14, ls=12)
-b += scope(690, y1 + 20, "2 × P7240, or 2 × TCA-1MEG", "+ passive 10× probes")
+b += scope(690, y1 + 20, "2 × P6243 on CH1 + CH2", "via TCA-BNC, 1 MΩ")
 b += line([(200, y1 + 60), (290, y1 + 60)], w=3) + line([(510, y1 + 60), (690, y1 + 60)], col="#2e7d32", w=2.5, dash="4 4", arrow="a")
-b += f"<rect x='290' y='{y1+110}' width='610' height='34' rx='6' fill='#ffebee' stroke='#c62828'/>" + text(595, y1 + 133, "Never connect FS / LS (3.3 V) to the 50 Ω inputs (TCA-SMA)", size=14, col="#c62828", weight="bold")
+b += f"<rect x='290' y='{y1+110}' width='610' height='34' rx='6' fill='#ffebee' stroke='#c62828'/>" + text(595, y1 + 133, "Never connect FS / LS (3.3 V) to a bare 50 Ω input (TCA-BNC)", size=14, col="#c62828", weight="bold")
 svg("fig5_scope", 1100, 540, b)
 
 # ---- 3 board callouts over the PCB preview

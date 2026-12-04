@@ -18,9 +18,11 @@ from afebench.session import EmulatorOperator, Session
 class Instrument:
     """the part of the TDS7404 the driver uses; signal from driver.SimScope"""
 
-    def __init__(self, sim=None, idn="TEKTRONIX,TDS7404,B010101,CF:91.1CT FV:2.0.0", probe="", ohm=50.0, rate=None, max_offset=5.0):
+    def __init__(self, sim=None, idn="TEKTRONIX,TDS7404,B010101,CF:91.1CT FV:2.0.0", probe="", ohm=50.0, rate=None, max_offset=5.0,
+                 diff=None):
+        """probe: one name for all channels or {channel: name}; diff: channel that sees D+ - D-"""
         self.sim, self.idn, self.probe, self.ohm, self.rate = sim, idn, probe, ohm, rate
-        self.max_offset = max_offset
+        self.max_offset, self.diff = max_offset, diff
         self.v, self.log, self.wf, self.running = {}, [], None, 0
 
     def num(self, k):
@@ -46,7 +48,8 @@ class Instrument:
         if k in ans:
             return ("%s\n" % ans[k]).encode()
         if k.endswith("PROBE:ID:TYPE"):
-            return ('"%s"\n' % self.probe).encode()
+            p = self.probe.get(int(k[2]), "") if isinstance(self.probe, dict) else self.probe
+            return ('"%s"\n' % p).encode()
         if k.endswith("PROBE:RESISTANCE"):
             return b"%g\n" % self.ohm
         if k.endswith(":OFFSET"):
@@ -64,7 +67,11 @@ class Instrument:
 
     def curve(self):
         src = self.v["DATA:SOURCE"]
-        y = list(self.wf.ch.values())[0 if src == self.v["TRIGGER:A:EDGE:SOURCE"] else 1]
+        w = list(self.wf.ch.values())
+        if self.diff is not None and src == "CH%d" % self.diff:
+            y = w[0] - w[1]
+        else:
+            y = w[0 if src == self.v["TRIGGER:A:EDGE:SOURCE"] else 1]
         raw = np.round((y - self.offset(src)) / (self.num(src + ":SCAle") / 25) + 25 * self.num(src + ":POSition"))
         b = np.clip(raw, -128, 127).astype(np.int8).tobytes()
         n = str(len(b))
@@ -147,6 +154,35 @@ class Tek(unittest.TestCase):
             self.assertEqual(sc.bandwidth, 500e6)
             self.assertEqual(runs.fsls_run(s, sc, sp).verdict, "pass")
 
+    def test_hs_differential_probe(self):
+        """P7350 on CH3 for HS, 2 x P6243 (TCA-BNC) on CH1 / CH2 for FS / LS"""
+        s, srv = self.start(None, probe={1: "P6243", 2: "P6243", 3: "P7350"}, ohm=1e6, diff=3)
+        sc = self.connect(srv, bandwidth=4e9, diff=3)
+        r, pks = runs.eye(s, sc, acquisitions=2)
+        self.assertEqual(len(pks), 4)
+        self.assertEqual({row[-1] for row in r.rows}, {"CRC16 ok"})    # every packet decoded
+        self.assertAlmostEqual(r.derived["v_j_mV"], 800, delta=15)     # one board: open line, no far-end 45 ohm
+        self.assertIsNone(r.derived["v_cross_cm_mV"])
+        self.assertEqual(sc.bandwidth, 4e9)
+        self.assertEqual(r.settings["diff_channel"], 3)
+        log = srv.inst.log
+        for x in ("SELect:CH3 ON", "SELect:CH1 OFF", "SELect:CH2 OFF", "TRIGger:A:EDGE:SOUrce CH3", "CH3:OFFSet 0"):
+            self.assertIn(x, log)
+        del log[:]
+        self.assertEqual(runs.fsls_run(s, sc, "FS").verdict, "pass")
+        self.assertEqual(sc.bandwidth, 1e9)                 # P6243
+        self.assertIn("SELect:CH3 OFF", log)
+        self.assertIn("TRIGger:A:EDGE:SOUrce CH1", log)
+        sc.setup("HS")
+        self.assertEqual(sc.bandwidth, 4e9)
+
+    def test_hs_single_ended_p6243(self):
+        s, srv = self.start(None, probe="P6243", ohm=1e6)
+        sc = self.connect(srv, bandwidth=4e9)
+        r, _ = runs.eye(s, sc, acquisitions=1)
+        self.assertEqual(sc.bandwidth, 1e9)
+        self.assertTrue(any("indicative" in n for n in r.notes))
+
     def test_offset_not_taken(self):
         s, srv = self.start(None, probe="P7240", ohm=20e3, max_offset=1.0)
         sc = self.connect(srv)
@@ -179,8 +215,9 @@ class Tek(unittest.TestCase):
             self.connect(srv)
         with self.assertRaisesRegex(WaveformError, "not accessible"):
             self.connect(srv, device="inst9")
-        with self.assertRaises(ValueError):
-            self.connect(srv, channels=(1, 1))
+        for kw in (dict(channels=(1, 1)), dict(diff=2), dict(diff=5), dict(diff=3, load_ohm=50.0)):
+            with self.assertRaises(ValueError):
+                self.connect(srv, **kw)
 
     def test_clipping(self):
         s, srv = self.start()

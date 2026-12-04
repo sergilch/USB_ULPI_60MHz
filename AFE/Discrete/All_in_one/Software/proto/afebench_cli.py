@@ -355,7 +355,8 @@ def cmd_scope_run(sess, a):
     t = getattr(t, "inner", t)                             # --log wraps the transport
     if a.tek:
         try:
-            scope = tek.connect(a.tek, a.tek_device, channels=tuple(a.tek_channels), bandwidth=a.bw, load_ohm=a.load)
+            scope = tek.connect(a.tek, a.tek_device, channels=tuple(a.tek_channels), bandwidth=a.bw, load_ohm=a.load,
+                                diff=a.tek_diff)
         except (waveform.WaveformError, ValueError) as e:
             raise SystemExit(str(e))
     elif a.folder:
@@ -544,6 +545,7 @@ def main(argv=None):
     g.add_argument("--tek", metavar="HOST", help="Tektronix TDS7404 at this address (VXI-11)")
     s.add_argument("--tek-device", default="inst0", help="VXI-11 device name of the scope")
     s.add_argument("--tek-channels", type=int, nargs=2, default=[1, 2], metavar=("DP", "DM"))
+    s.add_argument("--tek-diff", type=int, metavar="CH", help="channel of a differential probe (P7350): used for HS")
     s.add_argument("--bw", type=float, help="scope + probe bandwidth in Hz")
     s.add_argument("--load", type=float, help="scope input resistance per wire when it is the far-end load")
     s.add_argument("--svg")

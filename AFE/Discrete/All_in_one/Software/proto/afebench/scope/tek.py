@@ -3,11 +3,17 @@
 Commands: "CSA7000 Series, TDS7000 Series Online Programmer Manual".  LAN: VXI-11 server of
 the scope (menu Utilities > LAN Server Status: on).  Not yet run on the instrument.
 
-D+ and D- on two channels (default CH1, CH2), the other channels off: 10 GS/s each.
-All inputs are 50 ohm.  High impedance needs an adapter or active probe:
-    TCA-SMA     50 ohm, full bandwidth: HS.  load_ohm=50.  FS / LS are refused.
-    P7240       20 kohm, 4 GHz, linear within +-2 V of the offset, one per wire: HS, FS and LS
-    TCA-1MEG    1 Mohm, 500 MHz: FS / LS.  HS works, but edges and mask are indicative only.
+D+ and D- on two channels (default CH1, CH2); with diff=<channel> HS is taken from that
+channel alone (differential probe, D+ - D-, no common mode) and FS / LS from the two
+single-ended channels.  Unused channels off.
+All inputs are 50 ohm (TekConnect).  The probe set (2026-12-04):
+    P7350       differential, 5 GHz: HS on the live link (diff=).  Not for FS / LS (no VCRS).
+    P6243       single-ended active, 1 MOhm, 1 GHz, through TCA-BNC, one per wire: FS / LS.
+                HS through it works, but edges and mask are indicative only (bandwidth < 2.5 GHz).
+    TCA-BNC     alone: 50 ohm BNC input, e.g. the USB-C -> SMA fixture: HS with load_ohm=50.
+                FS / LS on it are refused.
+Also known: TCA-SMA (50 ohm), P7240 (20 kohm, 4 GHz), TCA-1MEG (1 MOhm, 500 MHz).
+Probe ID strings are matched by substring; not yet checked on the instrument.
 """
 import time
 
@@ -26,15 +32,23 @@ SETUP = {
     "FS": (40e-6, 500000, 1e9, 300e-6, 0.6, 0.0, 1.65, 1.6),
     "LS": (100e-6, 250000, 200e6, 900e-6, 0.6, 0.0, 1.65, 1.6),
 }
-BW_1MEG = 500e6
+# bandwidth of probes slower than the scope (substring of CH<x>:PRObe:ID:TYPe?)
+PROBE_BW = {"1MEG": 500e6, "P6243": 1e9}
+HS_DIFF = (2e-6, 200000, 5e9, 11e-6, 0.2, 0.0, 0.0, 0.2)      # differential probe: centred, +-1 V (open line 800 mV)
 
 
 class TekTDS(IScope):
-    def __init__(self, link, channels=(1, 2), bandwidth=None, load_ohm=None, trigger_timeout=10.0, sleep=time.sleep):
-        """link: Vxi11 or anything with write / read / query / close"""
+    def __init__(self, link, channels=(1, 2), bandwidth=None, load_ohm=None, trigger_timeout=10.0, sleep=time.sleep,
+                 diff=None):
+        """link: Vxi11 or anything with write / read / query / close.  diff: channel of a
+        differential probe on D+ / D-, used for HS instead of `channels`"""
         if len(channels) != 2 or len(set(channels)) != 2 or not set(channels) <= {1, 2, 3, 4}:
             raise ValueError("two different channels 1..4 (D+, D-), not %s" % (channels,))
-        self.link, self.channels, self.load_ohm = link, tuple(channels), load_ohm
+        if diff is not None and (diff not in (1, 2, 3, 4) or diff in channels):
+            raise ValueError("the differential channel must be 1..4 and not one of %s, not %s" % (channels, diff))
+        if diff is not None and load_ohm:
+            raise ValueError("a differential probe is no %g ohm far-end load" % load_ohm)
+        self.link, self.channels, self.load_ohm, self.diff = link, tuple(channels), load_ohm, diff
         self.trigger_timeout, self.sleep = trigger_timeout, sleep
         self.kind = None
         self._write("HEADer OFF")
@@ -43,10 +57,21 @@ class TekTDS(IScope):
         if len(f) < 2 or not f[0].upper().startswith("TEKTRONIX") or not f[1].upper().startswith(("TDS7", "CSA7")):
             raise waveform.WaveformError("not a TDS7000 / CSA7000 scope: %r" % self.idn)
         self.name = "%s %s" % (f[0].title(), f[1])
-        self.probes = [self._query("CH%d:PRObe:ID:TYPe?" % c).strip('"') for c in self.channels]
-        self.bandwidth = bandwidth
-        if any("1MEG" in p.upper().replace(" ", "") for p in self.probes):
-            self.bandwidth = min(bandwidth or BW_1MEG, BW_1MEG)
+        used = self.channels + ((diff,) if diff else ())
+        self.probe = {c: self._query("CH%d:PRObe:ID:TYPe?" % c).strip('"') for c in used}
+        self.probes = [self.probe[c] for c in used]
+        self.bw_given, self.active = bandwidth, self.channels
+        self.bandwidth = self._bandwidth()
+
+    def _bandwidth(self):
+        """given bandwidth, limited by the slowest probe on the active channels"""
+        bw = self.bw_given
+        for c in self.active:
+            p = self.probe[c].upper().replace(" ", "")
+            for k, v in PROBE_BW.items():
+                if k in p:
+                    bw = min(bw or v, v)
+        return bw
 
     # ---- link errors become WaveformError, as from every other IScope
     def _do(self, f, *a):
@@ -69,13 +94,17 @@ class TekTDS(IScope):
             raise waveform.WaveformError("scope: %s answered %r" % (text, a)) from None
 
     def settings(self):
-        return dict(super().settings(), idn=self.idn, channels=list(self.channels), probes=self.probes)
+        return dict(super().settings(), idn=self.idn, channels=list(self.channels), diff_channel=self.diff,
+                    probes=self.probes)
 
     def close(self):
         self.link.close()
 
     def setup(self, kind):
-        div, points, min_rate, min_time, vdiv, pos, offset, level = SETUP[kind]
+        hs_diff = kind == "HS" and self.diff is not None
+        div, points, min_rate, min_time, vdiv, pos, offset, level = HS_DIFF if hs_diff else SETUP[kind]
+        self.active = (self.diff,) if hs_diff else self.channels
+        self.bandwidth = self._bandwidth()
         if kind != "HS":
             if self.load_ohm:
                 raise waveform.WaveformError("%s on %g ohm inputs would overload the driver: use high-impedance probes"
@@ -88,12 +117,12 @@ class TekTDS(IScope):
         cmd = ["*CLS", "ACQuire:STATE OFF", "HORizontal:FASTframe:STATE OFF", "ACQuire:MODe SAMple",
                "ACQuire:SAMPlingmode RT", "ACQuire:STOPAfter SEQuence"]
         # the wanted channels first: one channel must stay on
-        cmd += ["SELect:CH%d %s" % (c, "ON" if c in self.channels else "OFF")
-                for c in sorted((1, 2, 3, 4), key=lambda c: c not in self.channels)]
-        for c in self.channels:
+        cmd += ["SELect:CH%d %s" % (c, "ON" if c in self.active else "OFF")
+                for c in sorted((1, 2, 3, 4), key=lambda c: c not in self.active)]
+        for c in self.active:
             cmd += ["CH%d:BANdwidth FULl" % c, "CH%d:COUPling DC" % c, "CH%d:SCAle %g" % (c, vdiv),
                     "CH%d:POSition %g" % (c, pos), "CH%d:OFFSet %g" % (c, offset)]
-        a = self.channels[0]
+        a = self.active[0]
         cmd += ["HORizontal:MAIn:SCAle %g" % div, "HORizontal:RECOrdlength %d" % points, "HORizontal:MAIn:POSition 10",
                 "TRIGger:A:TYPe EDGE", "TRIGger:A:EDGE:SOUrce CH%d" % a, "TRIGger:A:EDGE:COUPling DC",
                 "TRIGger:A:EDGE:SLOpe RISe", "TRIGger:A:LEVel %g" % level, "TRIGger:A:MODe NORMal",
@@ -101,7 +130,7 @@ class TekTDS(IScope):
         for x in cmd:
             self._write(x)
         self._query("*OPC?")
-        for c in self.channels:
+        for c in self.active:
             x = self._num("CH%d:OFFSet?" % c)
             if abs(x - offset) > 0.1:
                 raise waveform.WaveformError("scope: CH%d took an offset of %g V instead of %g V (probe or adapter range)"
@@ -125,7 +154,8 @@ class TekTDS(IScope):
             self.sleep(0.05)
             left -= 0.05
         ch, axis = {}, None
-        for name, c in zip(("DP", "DM"), self.channels):
+        names = ("DIFF",) if self.active == (self.diff,) else ("DP", "DM")
+        for name, c in zip(names, self.active):
             ch[name], ax = self._curve(c)
             axis = axis or ax
             if ax[1] != axis[1]:

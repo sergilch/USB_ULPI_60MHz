@@ -294,13 +294,15 @@ The analysis (E3–E6) is written and tested against synthetic waveforms and the
 
 **Chosen (2026-12-03): Tektronix TDS7404**, connected over LAN (VXI-11): 4 GHz, 10 GS/s on two channels, 100 ps rise time (user manual). All inputs are 50 Ω (TekConnect):
 
-| Adapter | Use |
-|---|---|
-| TCA-SMA (50 Ω, full bandwidth) | HS eye, edges, mask; `--load 50`, the receiving board's HS_TERM_EN off. Never for FS / LS |
-| 2 × P7240 (20 kΩ, 4 GHz, ±2 V around the offset), one per wire | HS on the live link (termination sweep), FS / LS |
-| TCA-1MEG (1 MΩ, 500 MHz), one per wire | FS / LS. An HS eye through it is indicative only (SR15): the study reads a 595 ps edge as 916 ps |
+Probe set (decided 2026-12-04): **2 × P7350, 2 × P6243, 2 × TCA-BNC**. Probe figures from memory, to be checked against the datasheets when they arrive:
 
-Probes and adapters are to be ordered (2026-12-03: P7240 or what is in stock, TCA-1MEG, TCA-SMA). The driver needs two single-ended channels; a single differential probe (P7330) works through CSV files only (`scope hs --diff`).
+| Probe / adapter | Use |
+|---|---|
+| P7350 (differential, 5 GHz, TekConnect) | HS on the live link (termination sweep): D+ − D− on one channel, `--tek-diff CH`. Full bandwidth, no common mode. The second one: the other board's connector, or a spare. Not for FS / LS (no VCRS) |
+| 2 × P6243 (single-ended active, 1 MΩ, 1 GHz) on TCA-BNC, one per wire | FS / LS (edges, VCRS, single-ended levels), HS common mode. HS eye through it is indicative only (SR15: bandwidth under 2.5 GHz) |
+| TCA-BNC alone (50 Ω BNC input) | HS eye through the USB-C → SMA fixture with SMA–BNC cables: `--load 50`, the receiving board's HS_TERM_EN off. Never for FS / LS |
+
+The live driver takes D+ / D− on two channels (FS / LS) and, with `diff=`, HS from the differential channel alone (E2; tested against the simulated instrument only).
 
 ---
 
