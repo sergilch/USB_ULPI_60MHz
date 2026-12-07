@@ -1,45 +1,25 @@
 //-----------------------------------------------------------------------------
 // usb_ulpi_phy_pads.v
 //
-// Pad wrapper of the digital ULPI PHY: usb_ulpi_phy_top with its ULPI pins and the
-// external reset taken through X-FAB xh018 digital I/O cells BBSUD8F (bidirectional,
-// 8 mA, Schmitt-trigger input, gated pull-up / pull-down).  Every other port of
-// usb_ulpi_phy_top (RX datapath, comparators, line state, transmitter, configuration,
-// termination enables, trims / test controls, power control and status) is on-chip
-// and passes straight through.
+// Pad wrapper of the ULPI register-level core: usb_ulpi_phy_top with its ULPI pins and
+// the external reset taken through the pad cells of usb_ulpi_pad_ring (X-FAB xh018
+// BBSUD8F, protection pulls, NAND tree; their description is in that file).  Every
+// other port of usb_ulpi_phy_top (RX datapath, comparators, line state, transmitter,
+// configuration, termination enables, trims / test controls, power control and status)
+// passes straight through.
 //
-//   chip pins            BBSUD8F cells               core side
-//   PAD_ULPI_CLK   <---- out  A = clkout              CLKOUT (usb_clk_gen)
-//   PAD_ULPI_DATA  <---> bidir A = data_out,          usb_ulpi_phy_top ulpi_data_*
-//                        EN = !data_oe, Y = data_in
-//   PAD_ULPI_DIR   <---- out                          ulpi_dir
-//   PAD_ULPI_NXT   <---- out                          ulpi_nxt
-//   PAD_ULPI_STP   ----> in   Y = stp                 ulpi_stp
-//   PAD_RESETB     ----> in   Y -> reset synchronizer rst_n of the core (core_rst_n)
+// Since WORK_PLAN 8.1 this is a test top only (tb_usb_ulpi_phy_pads: register access
+// through the pads with the status inputs driven directly).  The chip top is
+// usb_phy_ulpi_chip: the same pad ring around usb_phy_ulpi_digital, which contains
+// the RX datapath, line state, clock generator, power sequencer and AFE interface.
 //
-// BBSUD8F pin use (behaviour as in the library model, X-FAB/BBSUD8F.v)
-//   EN is active low: EN = 0 drives PAD with A.  Input-only cells have EN = 1, A = 0;
-//   output-only cells have EN = 0 and Y unused.
-//   Pulls: PUEN = 0 pull-up; PUEN = 1, PDEN = 0 pull-down; PUEN = PDEN = 1 none.
-//
-// ULPI interface protection (ULPI 1.1 section 3.12, Interface Control bit 7 "Interface
-// Protect Disable", reset 0 = protection on)
-//   * STP has a weak pull-up while the protection is on, so a Link that tri-states its
-//     outputs is seen as STP = 1.
-//   * DATA[7:0] have weak pull-downs while the protection is on and the PHY is not
-//     driving the bus (ulpi_data_oe = 0), so a floating bus reads 00h.
-//   Writing Interface Control bit 7 = 1 switches both off.  DIR, NXT, CLK and RESETB
-//   have no pulls.  The holding state that goes with the STP pull-up (ignore DATA and
-//   keep DIR low while STP is unexpectedly high) is in usb_ulpi_core.
-//   Compared with the USB3320 (datasheet DS00001792, Digital IO table and section on
-//   the Link start-up): its STP pull-up is switched the same way; its DATA pull-downs
-//   are on in ULPI synchronous mode regardless of the protect bit.  Here they follow
-//   the protect bit and are off while the PHY drives DATA, which ULPI 1.1 also allows
-//   (the pull-downs are optional, and the protect bit may switch them off) and saves
-//   current.  RESETB has no pull, like the USB3320 (the Link must drive it).
-//   Open: the BBSUD8F pull polarity is taken from the simulation model only (work
-//   plan D8), and the USB3320 tri-states its ULPI outputs while RESETB is low, whereas
-//   here DIR / NXT / CLK stay driven during reset (work plan D9).
+//   chip pins            usb_ulpi_pad_ring           core side
+//   PAD_ULPI_CLK   <----                              clkout (CLKOUT, usb_clk_gen)
+//   PAD_ULPI_DATA  <--->                              usb_ulpi_phy_top ulpi_data_*
+//   PAD_ULPI_DIR   <----                              ulpi_dir
+//   PAD_ULPI_NXT   <----                              ulpi_nxt
+//   PAD_ULPI_STP   ---->                              ulpi_stp
+//   PAD_RESETB     ---->                              reset synchronizer -> core_rst_n
 //
 // Reset
 //   PAD_RESETB is active low.  It resets the core asynchronously and is released
@@ -57,14 +37,6 @@
 //   equal their reset values.  The CDR island has its own synchronizer in
 //   usb_rx_hs_sipo.  ifc_ctrl is reset with the core, so the protection pulls are on
 //   during reset.
-//
-// NAND tree (DFT): the PI / PO pins of all 13 cells form one chain, PI of the first
-//   cell tied to 1, in the order STP, RESETB, DATA0..DATA7, DIR, NXT, CLK; the end of
-//   the chain is nand_tree_out.  Putting the output cells into input mode for the test
-//   belongs to the DFT controller (work plan Phase 7) and is not done here.
-//
-// Supplies: the cells' VDDI / VDDOI / VDDRI and GNDI / GNDOI / GNDRI / PSUB pins are
-//   tied to supply1 / supply0 nets; in the layout they come from the pad ring.
 //
 // Register file: there is exactly one, usb_ulpi_reg_file inside usb_ulpi_phy_top
 //   (u_core.u_rf); this wrapper adds no register storage of its own.
@@ -179,69 +151,19 @@ module usb_ulpi_phy_pads #(
     output wire        nand_tree_out
 );
 
-    // ---------------- supplies of the I/O cells ----------------
-    supply1 vdd;
-    supply0 gnd;
-
     // ---------------- core <-> pad nets ----------------
     wire [7:0] ulpi_data_in, ulpi_data_out;
     wire       ulpi_data_oe, ulpi_dir, ulpi_nxt, ulpi_stp;
     wire       resetb_y;
 
-    wire       protect_en = ~ifc_ctrl[7];                 // Interface Protect Disable = 0
-    wire       stp_puen   = ~protect_en;                  // 0 = pull-up on
-    wire       data_pden  = ~(protect_en & ~ulpi_data_oe); // 0 = pull-down on (PUEN = 1)
-
-    // NAND-tree chain: nt[0] = 1, nt[k+1] = PO of cell k
-    wire [13:0] nt;
-    assign nt[0]         = 1'b1;
-    assign nand_tree_out = nt[13];
-
-    // ---------------- inputs ----------------
-    BBSUD8F u_pad_stp (
-        .A(1'b0), .EN(1'b1), .PUEN(stp_puen), .PDEN(1'b1),
-        .PAD(PAD_ULPI_STP), .Y(ulpi_stp), .PI(nt[0]), .PO(nt[1]),
-        .VDDI(vdd), .VDDOI(vdd), .VDDRI(vdd), .GNDI(gnd), .GNDOI(gnd), .GNDRI(gnd), .PSUB(gnd)
-    );
-
-    BBSUD8F u_pad_resetb (
-        .A(1'b0), .EN(1'b1), .PUEN(1'b1), .PDEN(1'b1),
-        .PAD(PAD_RESETB), .Y(resetb_y), .PI(nt[1]), .PO(nt[2]),
-        .VDDI(vdd), .VDDOI(vdd), .VDDRI(vdd), .GNDI(gnd), .GNDOI(gnd), .GNDRI(gnd), .PSUB(gnd)
-    );
-
-    // ---------------- bidirectional data ----------------
-    genvar i;
-    generate
-        for (i = 0; i < 8; i = i + 1) begin : g_data
-            BBSUD8F u_pad_data (
-                .A(ulpi_data_out[i]), .EN(~ulpi_data_oe), .PUEN(1'b1), .PDEN(data_pden),
-                .PAD(PAD_ULPI_DATA[i]), .Y(ulpi_data_in[i]), .PI(nt[2+i]), .PO(nt[3+i]),
-                .VDDI(vdd), .VDDOI(vdd), .VDDRI(vdd), .GNDI(gnd), .GNDOI(gnd), .GNDRI(gnd), .PSUB(gnd)
-            );
-        end
-    endgenerate
-
-    // ---------------- outputs ----------------
-    wire dir_y, nxt_y, clk_y;                              // read-back, unused
-
-    BBSUD8F u_pad_dir (
-        .A(ulpi_dir), .EN(1'b0), .PUEN(1'b1), .PDEN(1'b1),
-        .PAD(PAD_ULPI_DIR), .Y(dir_y), .PI(nt[10]), .PO(nt[11]),
-        .VDDI(vdd), .VDDOI(vdd), .VDDRI(vdd), .GNDI(gnd), .GNDOI(gnd), .GNDRI(gnd), .PSUB(gnd)
-    );
-
-    BBSUD8F u_pad_nxt (
-        .A(ulpi_nxt), .EN(1'b0), .PUEN(1'b1), .PDEN(1'b1),
-        .PAD(PAD_ULPI_NXT), .Y(nxt_y), .PI(nt[11]), .PO(nt[12]),
-        .VDDI(vdd), .VDDOI(vdd), .VDDRI(vdd), .GNDI(gnd), .GNDOI(gnd), .GNDRI(gnd), .PSUB(gnd)
-    );
-
-    BBSUD8F u_pad_clk (
-        .A(clkout), .EN(1'b0), .PUEN(1'b1), .PDEN(1'b1),
-        .PAD(PAD_ULPI_CLK), .Y(clk_y), .PI(nt[12]), .PO(nt[13]),
-        .VDDI(vdd), .VDDOI(vdd), .VDDRI(vdd), .GNDI(gnd), .GNDOI(gnd), .GNDRI(gnd), .PSUB(gnd)
-    );
+    // ---------------- pad cells, protection pulls, NAND tree ----------------
+    usb_ulpi_pad_ring u_ring (
+        .PAD_ULPI_CLK(PAD_ULPI_CLK), .PAD_ULPI_DATA(PAD_ULPI_DATA), .PAD_ULPI_DIR(PAD_ULPI_DIR),
+        .PAD_ULPI_NXT(PAD_ULPI_NXT), .PAD_ULPI_STP(PAD_ULPI_STP), .PAD_RESETB(PAD_RESETB),
+        .clkout(clkout), .ulpi_data_out(ulpi_data_out), .ulpi_data_oe(ulpi_data_oe),
+        .ulpi_data_in(ulpi_data_in), .ulpi_dir(ulpi_dir), .ulpi_nxt(ulpi_nxt),
+        .ulpi_stp(ulpi_stp), .resetb(resetb_y), .protect_dis(ifc_ctrl[7]),
+        .nand_tree_out(nand_tree_out));
 
     // ---------------- reset synchronizer (async assert, sync release) ----------------
     reg [1:0] rst_sync;

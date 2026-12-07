@@ -17,7 +17,7 @@
 //        usb_afe_tx_if8.v usb_tx_piso.v usb_afe_rx_if.v usb_rx_elastic_buffer.v \
 //        usb_rx_hs_frontend.v usb_rx_hs_sipo.v usb_rx_fsls_sampler.v usb_rx_fsls_dpll.v \
 //        usb_rx_decoder8.v usb_rx_datapath.v usb_rx_status_flt.v usb_rx_status_sync.v \
-//        usb_line_state.v \
+//        usb_line_state.v usb_pll_lock_det.v usb_pwr_seq.v usb_phy_ulpi_digital.v \
 //        AFE/ams/ams_ulpi_phy.v AFE/ams/tb_ams_mouse.vams -top tb_ams_mouse
 //
 // Structure (from Tests/USB ULPI Mouse/tb_usb3300_enum.vams, with this
@@ -102,7 +102,7 @@ module tb_ams_mouse;
         .HS_RXD(h_rxd), .CDR_CH_OUT(h_cdr_ch), .VDD18A(vdd18a), .VSS18A(gnd));
 
     // ---------------- device: HID mouse (Verilog-A) ----------------
-    usb_ls_mouse u_mouse (.dp(dp), .dm(dm));
+    usb_ls_mouse #(.t_attach(100.0e-6)) u_mouse (.dp(dp), .dm(dm));   // after the PHY power-up (~57 us)
 
     // line voltages for the shared sequence (Cadence AMS system function)
     `define AMS_VDP $cds_get_analog_value("tb_ams_mouse.dp")

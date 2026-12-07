@@ -14,7 +14,7 @@
 #     dfflibmap, logic with abc onto the D_CELLS_JIHD cells; no generic cell may be
 #     left, and the area is reported (stat -liberty).  Without X-FAB/ only the generic
 #     part runs.
-# The BBSUD8F pad cells of usb_ulpi_phy_pads are black boxes: their port declarations
+# The BBSUD8F pad cells of usb_ulpi_pad_ring (in usb_phy_ulpi_chip, usb_ulpi_phy_pads) are black boxes: their port declarations
 # are cut out of X-FAB/BBSUD8F.v into build/ at run time (the vendor simulation model
 # itself is not synthesizable, and the PDK is not part of the public repository).  The
 # pad wrapper is skipped without X-FAB/.
@@ -34,7 +34,7 @@ CORNER=${CORNER:-typ}
 
 command -v yosys >/dev/null || { echo "yosys not found"; exit 1; }
 
-TOPS=(usb_ulpi_phy_top usb_ulpi_phy_pads usb_rx_datapath usb_rx_decoder8 usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl usb_pwr_seq usb_afe_trim_regs)
+TOPS=(usb_phy_ulpi_digital usb_phy_ulpi_chip usb_ulpi_phy_top usb_ulpi_phy_pads usb_rx_datapath usb_rx_decoder8 usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl usb_pwr_seq usb_afe_trim_regs)
 [ $# -gt 0 ] && TOPS=("$@")
 
 RTL=$(ls usb_*.v | tr '\n' ' ')
@@ -62,7 +62,7 @@ echo "Yosys $(yosys -V | awk '{print $2}'), library: ${LIB:-none (generic only)}
 pass=0; fail=0; skip=0
 for top in "${TOPS[@]}"; do
     log=$BUILD/synth_$top.log
-    if [ "$top" = usb_ulpi_phy_pads ] && [ -z "$BB" ]; then
+    if { [ "$top" = usb_ulpi_phy_pads ] || [ "$top" = usb_phy_ulpi_chip ]; } && [ -z "$BB" ]; then
         printf '  %-20s SKIPPED (X-FAB/BBSUD8F.v not present)\n' "$top"; skip=$((skip + 1)); continue
     fi
     script="read_verilog $BB $RTL; hierarchy -check -top $top; synth -top $top -flatten;"

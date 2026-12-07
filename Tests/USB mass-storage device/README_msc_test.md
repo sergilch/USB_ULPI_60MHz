@@ -29,7 +29,7 @@ The setup is the same as the mouse test (`tb_ams_mouse`, low speed), with the de
 | `H_RX` | `afe_receiver.va` | Verilog-A | HS receiver, squelch, disconnect (enabled only during the bus reset) |
 | `H_CDR` | `afe_cdr.va` | Verilog-A | CDR (`clk_rx`, `hs_rxd`) |
 | `V33`, `V18`, `V18A`, `VREF`, `VCO` | `ams_vdc` (`AFE/ams/lib/ams_prims.va`) | Verilog-A | 3.3 V, 1.8 V, 1.8 V, 1.2 V, 0.9 V |
-| `u_msc` | `usb_fs_msc` (`Tests/USB mass-storage device/usb_fs_msc.va`) | Verilog-A | Device: 1.5 kΩ D+ pull-up after 20 µs, 8× oversampling receiver, transmitter, EP0 / EP1 OUT / EP2 IN, SCSI |
+| `u_msc` | `usb_fs_msc` (`Tests/USB mass-storage device/usb_fs_msc.va`) | Verilog-A | Device: 1.5 kΩ D+ pull-up after `t_attach` = 100 µs (set by the testbench, after the PHY power-up), 8× oversampling receiver, transmitter, EP0 / EP1 OUT / EP2 IN, SCSI |
 | (inserted) | `usb_l2e` / `usb_e2l` (`AFE/ams/lib/usb_connect.vams`, rules `usb_cr`) | connect | Logic ↔ electrical at every PHY–AFE pin: 0 / 1.8 V, thresholds 0.8 / 1.0 V |
 
 The sequence reads the line voltages through `` `AMS_VDP`` / `` `AMS_VDM``. In AMS these are `$cds_get_analog_value("tb_ams_msc.dp" / ".dm")`. In the shadow they are the real buses of `afe_line_bm`.

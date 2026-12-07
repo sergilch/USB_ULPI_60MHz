@@ -40,7 +40,7 @@ usb_fs_msc.va already has the .va extension, so no wrapper is needed
 
 
 -------------------------------------------------------------------------------
- 2. Digital RTL of the PHY (35 files, repository root), Verilog-2005
+ 2. Digital RTL of the PHY (38 files, repository root), Verilog-2005
 -------------------------------------------------------------------------------
 usb_clk_gen.v
 usb_bit_stuffer.v
@@ -77,15 +77,20 @@ usb_rx_datapath.v
 usb_rx_status_flt.v
 usb_rx_status_sync.v
 usb_line_state.v
+usb_pll_lock_det.v
+usb_pwr_seq.v
+usb_phy_ulpi_digital.v           full digital top (WORK_PLAN 8.1), wrapped by
+                                  ams_ulpi_phy
 
-None of these files `include anything. Same 35 files as the mouse test.
+None of these files `include anything. Same 38 files as the mouse test.
 
 
 -------------------------------------------------------------------------------
  3. PHY assembly and testbench top (2 files)
 -------------------------------------------------------------------------------
 AFE/ams/ams_ulpi_phy.v            module ams_ulpi_phy: complete PHY,
-                                  ULPI pins <-> AFE pins (Verilog-2005)
+                                  ULPI pins <-> AFE pins (Verilog-2005):
+                                  usb_phy_ulpi_digital + pad delays, REF_DIG
 AFE/ams/tb_ams_msc.vams           module tb_ams_msc (Verilog-AMS): supplies,
                                   PHY, host AFE, device on DP / DM, Link model
 
@@ -138,7 +143,7 @@ AFE/ams/lib/ams_ls_mouse.va, Tests/USB ULPI Mouse/usb_ls_mouse.v
 -------------------------------------------------------------------------------
 Menu and field names differ between IC releases; check them against your
 version. If the library of the mouse test (e.g. USB_MOUSE_TB) already
-exists, the 35 usb_* cells, ams_ulpi_phy, the three afe_* cells and ams_vdc
+exists, the 38 usb_* cells, ams_ulpi_phy, the three afe_* cells and ams_vdc
 can be shared: only tb_ams_msc and usb_fs_msc are new.
 
 7.1 Library and cellviews
@@ -149,7 +154,7 @@ can be shared: only tb_ams_msc and usb_fs_msc are new.
       -------------------  ------------  --------------------------------
       tb_ams_msc           verilogams    AFE/ams/tb_ams_msc.vams
       ams_ulpi_phy         functional    AFE/ams/ams_ulpi_phy.v
-      usb_* (35 cells)     functional    the files of section 2
+      usb_* (38 cells)     functional    the files of section 2
       afe_transceiver      veriloga      AFE/veriloga/afe_transceiver.va
       afe_receiver         veriloga      AFE/veriloga/afe_receiver.va
       afe_cdr              veriloga      AFE/veriloga/afe_cdr.va

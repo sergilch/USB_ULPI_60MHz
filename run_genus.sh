@@ -6,7 +6,7 @@
 #   ./run_genus.sh usb_ulpi_phy_top       only the named top level(s)
 #   CORNER=typ ./run_genus.sh             xh018 corner: slow (default), typ, fast
 #   EFFORT=high ./run_genus.sh            syn_* effort: low, medium (default), high
-#   IO_LIB=/path/BBSUD8F_slow.lib ./run_genus.sh usb_ulpi_phy_pads
+#   IO_LIB=/path/BBSUD8F_slow.lib ./run_genus.sh usb_phy_ulpi_chip
 #                                         the pad top needs the IO-cell Liberty
 #   FLATTEN=0 ./run_genus.sh ...          keep the hierarchy (see the Tcl header)
 #
@@ -23,9 +23,9 @@ set -u
 cd "$(dirname "$0")"
 CORNER=${CORNER:-slow}
 
-# usb_ulpi_phy_pads only with IO_LIB (the BBSUD8F Liberty is not in X-FAB/)
-TOPS=(usb_ulpi_phy_top usb_rx_datapath usb_rx_decoder8 usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl usb_pwr_seq usb_afe_trim_regs)
-[ -n "${IO_LIB:-}" ] && TOPS=(usb_ulpi_phy_pads "${TOPS[@]}")
+# usb_phy_ulpi_chip / usb_ulpi_phy_pads only with IO_LIB (the BBSUD8F Liberty is not in X-FAB/)
+TOPS=(usb_phy_ulpi_digital usb_ulpi_phy_top usb_rx_datapath usb_rx_decoder8 usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl usb_pwr_seq usb_afe_trim_regs)
+[ -n "${IO_LIB:-}" ] && TOPS=(usb_phy_ulpi_chip usb_ulpi_phy_pads "${TOPS[@]}")
 [ $# -gt 0 ] && TOPS=("$@")
 
 command -v genus >/dev/null || { echo "SKIPPED: genus not found"; exit 0; }

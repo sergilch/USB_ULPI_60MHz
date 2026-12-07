@@ -45,8 +45,9 @@ ABC_D=${ABC_D:-2083}
 SIZE=${SIZE:-1}
 SDC=constraints/usb_phy.sdc
 
-# usb_ulpi_phy_pads is left out: the BBSUD8F pads have no timing model here.
-TOPS=(usb_ulpi_phy_top usb_rx_datapath usb_rx_decoder8 usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl usb_pwr_seq usb_afe_trim_regs)
+# usb_ulpi_phy_pads / usb_phy_ulpi_chip are left out: the BBSUD8F pads have no timing
+# model here (usb_phy_ulpi_digital is the chip without its pads).
+TOPS=(usb_phy_ulpi_digital usb_ulpi_phy_top usb_rx_datapath usb_rx_decoder8 usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl usb_pwr_seq usb_afe_trim_regs)
 [ $# -gt 0 ] && TOPS=("$@")
 
 LIB=$(ls X-FAB/xh018_lib/D_CELLS_JIHD_LPMOS_${CORNER}_*.lib 2>/dev/null | head -1)

@@ -55,22 +55,46 @@ set T_REF   41.6667
 # define its own procs with the same names before it reads this file, and
 # they are then kept (Genus: syn/genus_synth.tcl, get_db versions).
 #   usb_net_driver net       driver pin of a net (the flop output in a
-#                            flattened netlist), or "" if the net does not exist
+#                            flattened netlist), or "" if the net does not exist;
+#                            if there is no net of that name at the top, the
+#                            nets "*.net" (one level of hierarchy or more, e.g.
+#                            u_rx.u_hs_sipo.clk_rxw in usb_phy_ulpi_digital)
+#                            are used when they all have the same driver pin
 #   usb_port_is_input port   1 if the port exists and is an input
 #   usb_driver_cells pats    one element per net matching the patterns
 #                            (hierarchical search) that has a driver pin: the
 #                            driving cell(s)
+#   usb_reset_pins cells     the input pins of the cells except D (clock and
+#                            asynchronous set / reset pins)
 if {[info procs usb_net_driver] eq ""} {
     proc usb_net_driver {net} {
         set n [get_nets -quiet $net]
+        if {[llength $n] == 0} { set n [get_nets -quiet "*.$net"] }
         if {[llength $n] == 0} { return "" }
-        return [get_pins -of_objects $n -filter "direction == output"]
+        set drv {}
+        set names {}
+        foreach x $n {
+            foreach p [get_pins -quiet -of_objects $x -filter "direction == output"] {
+                set nm [get_full_name $p]
+                if {[lsearch -exact $names $nm] < 0} { lappend names $nm; lappend drv $p }
+            }
+        }
+        if {[llength $drv] > 1} {
+            puts "Warning: usb_net_driver $net: [llength $drv] drivers ($names), ignored"
+            return ""
+        }
+        return $drv
     }
 }
 if {[info procs usb_port_is_input] eq ""} {
     proc usb_port_is_input {port} {
         if {[llength [get_ports -quiet $port]] == 0} { return 0 }
         return [expr {[get_property [get_ports $port] direction] == "input"}]
+    }
+}
+if {[info procs usb_reset_pins] eq ""} {
+    proc usb_reset_pins {cells} {
+        return [get_pins -quiet -of_objects $cells -filter "direction == input && lib_pin_name != D"]
     }
 }
 if {[info procs usb_driver_cells] eq ""} {
@@ -192,6 +216,27 @@ foreach c [usb_driver_cells {rst_rx_m_n *.rst_rx_m_n rst_rx_m2_n *.rst_rx_m2_n}]
 }
 
 # ---------------------------------------------------------------------------
+# Core reset into the reset synchronizers of the other clocks (WORK_PLAN 8.1)
+#   In a top with its own core reset synchronizer (usb_phy_ulpi_digital,
+#   usb_ulpi_phy_pads: net core_rst_n, a clk60 flop), that reset also
+#   asserts the 2-FF reset synchronizers of the clk_bit island (bit_sync ->
+#   bit_rst_n), the clk_rx islands (rr1, rst_rx_n, rst_rx_m_n, rst_rx_m2_n)
+#   and the clk_rxw write side (wr1, wrst).  Their release is asynchronous to
+#   their clock by design (that is what the synchronizer is for), so the
+#   recovery / removal checks into them are cut.  In the standalone tops the
+#   same pins were driven by the unconstrained port rst_n.  The core reset
+#   into the clk60 flops stays timed (single-cycle recovery; its 900+ loads
+#   need the reset buffer tree of the physical flow, Plan_60MHz.md P9-O7).
+set core_rst [usb_driver_cells {core_rst_n}]
+set rst_syncs [usb_driver_cells {bit_sync* rr1 *.rr1 rst_rx_n *.rst_rx_n rst_rx_m_n *.rst_rx_m_n
+                                 rst_rx_m2_n *.rst_rx_m2_n wr1 *.wr1 wrst *.wrst}]
+if {[llength $core_rst] && [llength $rst_syncs]} {
+    # to the reset pins (an instance as -to does not cover the reset pin's
+    # recovery / removal check in OpenSTA)
+    set_false_path -from $core_rst -to [usb_reset_pins $rst_syncs]
+}
+
+# ---------------------------------------------------------------------------
 # Boundary-rule exception: PISO clamp flop (usb_tx_piso cq, Plan_60MHz.md 8.9)
 #   drv_dis / iso_en are clk60 levels, sampled by cq on every clk_bit edge:
 #   single cycle (undo the 4 / 3 boundary multicycle for this endpoint).  Only
@@ -275,7 +320,9 @@ if {$has_rx && [llength $cdr_in]} {
     set_input_delay -clock clk_rx -max $CDR_CO_MAX $cdr_in
     set_input_delay -clock clk_rx -min $CDR_CO_MIN $cdr_in
 }
-set afe_async [get_ports -quiet {squelch_a squelch disc rxdp rxdm rxrcv a_vbus_vld sess_vld sess_end id_gnd}]
+set afe_async [get_ports -quiet {squelch_a squelch disc rxdp rxdm rxrcv a_vbus_vld sess_vld sess_end id_gnd
+                                 disc_a rxdp_a rxdm_a rxrcv_a a_vbus_vld_a sess_vld_a sess_end_a id_gnd_a
+                                 alt_int}]
 if {[llength $afe_async]} { set_false_path -from $afe_async }
 
 # Ideal clocks before CTS; a margin for jitter and skew.

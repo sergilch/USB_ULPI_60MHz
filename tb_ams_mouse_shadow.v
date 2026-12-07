@@ -14,7 +14,7 @@
 //            usb_afe_tx_if8.v usb_tx_piso.v usb_afe_rx_if.v usb_rx_elastic_buffer.v \
 //            usb_rx_hs_frontend.v usb_rx_hs_sipo.v usb_rx_fsls_sampler.v usb_rx_fsls_dpll.v \
 //            usb_rx_decoder8.v usb_rx_datapath.v usb_rx_status_flt.v usb_rx_status_sync.v \
-//            usb_line_state.v \
+//            usb_line_state.v usb_pll_lock_det.v usb_pwr_seq.v usb_phy_ulpi_digital.v \
 //            afe_line_bm.v afe_term_bm.v afe_hs_tx_bm.v afe_fsls_bm.v afe_hs_rx_bm.v \
 //            afe_squelch_bm.v afe_cdr_bm.v "Tests/USB ULPI Mouse/ls_mouse_bm.v" \
 //            AFE/ams/ams_ulpi_phy.v tb_ams_mouse_shadow.v
@@ -76,8 +76,9 @@ module tb_ams_mouse_shadow;
         .f_dpg(h_g[2]), .f_dpi(h_i[2]), .f_dmg(h_g[5]), .f_dmi(h_i[5]));
 
     // ---------------- device: HID mouse ----------------
-    ls_mouse_bm u_mouse (.dp_v(dp_v), .dm_v(dm_v),
-                         .dp_g(m_dpg), .dp_i(m_dpi), .dm_g(m_dmg), .dm_i(m_dmi));
+    // attached after the PHY power-up (core released ~57 us after por_n)
+    ls_mouse_bm #(.t_attach(100.0e-6)) u_mouse (
+        .dp_v(dp_v), .dm_v(dm_v), .dp_g(m_dpg), .dp_i(m_dpi), .dm_g(m_dmg), .dm_i(m_dmi));
 
     // ---------------- line ----------------
     afe_line_bm u_line (

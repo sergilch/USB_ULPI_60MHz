@@ -12,13 +12,13 @@
 #              0: keep the hierarchy (the SDC exceptions on rst_rx_m_n and
 #              u_piso.cq are then not found - only for experiments)
 #     IO_LIB   Liberty of the BBSUD8F IO cells (IO_CELLS_JIF3V, same corner);
-#              required for TOP = usb_ulpi_phy_pads, not in the repository
+#              required for TOP = usb_phy_ulpi_chip / usb_ulpi_phy_pads, not in the repository
 #     EFFORT   syn_generic / syn_map / syn_opt effort: low, medium (default),
 #              high
 #   By hand:  genus -batch -files syn/genus_synth.tcl   (from the repo root)
 #
 # Files: exactly the list of DOC/genus_file_list.txt section 1 (RTL_FILES
-#   below, keep both in sync).  All 39 files are read; elaborate picks the
+#   below, keep both in sync).  All 42 files are read; elaborate picks the
 #   modules of TOP.  The script stops if a listed file is missing and warns
 #   about usb_*.v files in the repository root that are not in the list.
 #
@@ -27,9 +27,9 @@
 #   read_sdc constraints/usb_phy.sdc -> syn_generic -> syn_map -> syn_opt ->
 #   reports, netlist, SDC, SDF.
 #
-# Constraints: constraints/usb_phy.sdc is shared with OpenSTA.  Its three
+# Constraints: constraints/usb_phy.sdc is shared with OpenSTA.  Its four
 #   tool-specific queries (port direction, driver pin of a net, driver cells
-#   of nets) are procs that the SDC only defines when the caller has not;
+#   of nets, reset pins of cells) are procs that the SDC only defines when the caller has not;
 #   the Genus versions are defined below with get_db.  The SDC finds the
 #   generated-clock pins (clk60, clkout, clk_rxw) and the exception
 #   endpoints (rst_rx_m_n / rst_rx_m2_n, u_piso.cq) by net name in a
@@ -54,7 +54,7 @@ proc usb_env {name default} {
 
 # repository root: parent of syn/
 set ROOT    [file dirname [file dirname [file normalize [info script]]]]
-set TOP     [usb_env TOP usb_ulpi_phy_top]
+set TOP     [usb_env TOP usb_phy_ulpi_digital]
 set CORNER  [usb_env CORNER slow]
 set FLATTEN [usb_env FLATTEN 1]
 set EFFORT  [usb_env EFFORT medium]
@@ -111,11 +111,14 @@ set RTL_FILES {
     usb_afe_trim_regs.v
     usb_mode_term_ctrl.v
     usb_ulpi_phy_top.v
+    usb_ulpi_pad_ring.v
     usb_ulpi_phy_pads.v
+    usb_phy_ulpi_digital.v
+    usb_phy_ulpi_chip.v
     usb_ulpi_tx_top.v
 }
 
-set TOPS {usb_ulpi_phy_pads usb_ulpi_phy_top usb_rx_datapath usb_rx_decoder8
+set TOPS {usb_phy_ulpi_chip usb_phy_ulpi_digital usb_ulpi_phy_pads usb_ulpi_phy_top usb_rx_datapath usb_rx_decoder8
           usb_ulpi_tx_top usb_afe_tx_if8 usb_tx_piso usb_afe_rx_if usb_clk_gen
           usb_pll_lock_det usb_rx_status_sync usb_line_state usb_mode_term_ctrl
           usb_pwr_seq usb_afe_trim_regs}
@@ -141,10 +144,10 @@ if {[llength $LIB] != 1} {
     error "no (unique) D_CELLS_JIHD Liberty for corner '$CORNER' in $LIBDIR"
 }
 set LIBS $LIB
-if {$TOP eq "usb_ulpi_phy_pads"} {
+if {$TOP eq "usb_ulpi_phy_pads" || $TOP eq "usb_phy_ulpi_chip"} {
     if {$IO_LIB eq "" || ![file exists $IO_LIB]} {
-        error "usb_ulpi_phy_pads needs the BBSUD8F Liberty (IO_LIB=...), which is not in X-FAB/;\
-               synthesize usb_ulpi_phy_top instead"
+        error "$TOP needs the BBSUD8F Liberty (IO_LIB=...), which is not in X-FAB/;\
+               synthesize usb_phy_ulpi_digital instead"
     }
     lappend LIBS $IO_LIB
 }
@@ -194,12 +197,19 @@ proc usb_port_is_input {port} {
     return [expr {[get_db $p .direction] eq "in"}]
 }
 # leaf driver pin of a top-level net (the flop output), or ""
+# (as the OpenSTA version in the SDC: without a net of that name at the top,
+# the nets *.<net> are used if they all have the same leaf driver)
 proc usb_net_driver {net} {
     set n [get_db nets $net]
+    if {[llength $n] == 0} { set n [get_db nets *.$net] }
     if {[llength $n] == 0} { return "" }
-    set d [get_db [get_db $n .drivers] -if {.obj_type == pin}]
-    if {[llength $d] == 0} { return "" }
+    set d [lsort -unique [get_db [get_db $n .drivers] -if {.obj_type == pin}]]
+    if {[llength $d] != 1} { return "" }
     return $d
+}
+# input pins of the cells except D (clock, asynchronous set / reset)
+proc usb_reset_pins {cells} {
+    return [get_db [get_db $cells .pins] -if {.direction == in && .base_name != D}]
 }
 # one element per net matching one of the patterns that has a leaf driver:
 # the driving instance(s)

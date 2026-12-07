@@ -1,25 +1,25 @@
 ===============================================================================
  USB 2.0 ULPI PHY (digital half) - files for synthesis in Cadence Genus
 ===============================================================================
- Status: Plan_60MHz.md P9 (2026-11-15), 2026-11-16.
+ Status: Plan_60MHz.md P9 (2026-11-15), WORK_PLAN 8.1 (2026-12-07).
  All paths relative to the repository root.
  Module lists per top were taken from the elaborated hierarchy
  (yosys "hierarchy -top <top>", same set of files as ./run_synth.sh).
 
 -------------------------------------------------------------------------------
- 0. IMPORTANT: what "the digital portion" is today
+ 0. IMPORTANT: what "the digital portion" is
 -------------------------------------------------------------------------------
- There is no single top level yet that contains the whole digital design.
- The chip-level top usb_ulpi_phy_pads (-> usb_ulpi_phy_top) contains the ULPI
- core, register files, TX byte path and mode / termination control, but NOT
- yet (WORK_PLAN 8.1):
-     usb_clk_gen, usb_rx_datapath, usb_afe_rx_if, usb_afe_tx_if8, usb_tx_piso,
-     usb_pll_lock_det, usb_rx_status_sync, usb_line_state, usb_pwr_seq.
- These are synthesized as separate top levels (section 3).  Read the full RTL
- list of section 1 in every run; elaborate only the top you want.
+ Since WORK_PLAN 8.1 (2026-12-07) the whole digital design is one top level:
+     usb_phy_ulpi_digital   digital half without pads (synthesize this one)
+     usb_phy_ulpi_chip      the same with the ULPI / RESETB pads
+                            (usb_ulpi_pad_ring, BBSUD8F: needs the IO Liberty)
+ usb_ulpi_phy_pads (pad ring + usb_ulpi_phy_top) and usb_ulpi_phy_top are
+ register-level test tops; the blocks are also synthesized as separate tops
+ (section 3).  Read the full RTL list of section 1 in every run; elaborate
+ only the top you want.
 
 -------------------------------------------------------------------------------
- 1. RTL source files (Verilog-2005, synthesizable) - 39 files, 1 module each
+ 1. RTL source files (Verilog-2005, synthesizable) - 42 files, 1 module each
 -------------------------------------------------------------------------------
  No `include files, no `define / `ifdef needed.  Order: leaves first.
 
@@ -68,8 +68,11 @@
  1.5 Tops, register / control blocks
      usb_afe_trim_regs.v        vendor registers 30h-3Fh
      usb_mode_term_ctrl.v       mode / termination control
-     usb_ulpi_phy_top.v         PHY digital top (without pads)
-     usb_ulpi_phy_pads.v        chip top with BBSUD8F pads, RESETB sync, NAND tree
+     usb_ulpi_phy_top.v         ULPI core + register files (status inputs as ports)
+     usb_ulpi_pad_ring.v        BBSUD8F pads, protection pulls, NAND tree
+     usb_ulpi_phy_pads.v        test top: pad ring + RESETB sync + usb_ulpi_phy_top
+     usb_phy_ulpi_digital.v     FULL DIGITAL TOP without pads (WORK_PLAN 8.1)
+     usb_phy_ulpi_chip.v        chip top: pad ring + usb_phy_ulpi_digital
      usb_ulpi_tx_top.v          OLDER REDUCED TOP - not part of the product,
                                 only needed if this top is synthesized
 
@@ -87,8 +90,15 @@
 -------------------------------------------------------------------------------
  3. Files per top level (elaborated hierarchy)
 -------------------------------------------------------------------------------
- usb_ulpi_phy_pads   (chip top, 22 RTL files + pad cell BBSUD8F)
-     usb_ulpi_phy_pads.v usb_ulpi_phy_top.v usb_ulpi_phy_if.v usb_ulpi_core.v
+ usb_phy_ulpi_digital (full digital top, 38 files: every file of section 1
+                       except usb_ulpi_pad_ring.v, usb_ulpi_phy_pads.v,
+                       usb_phy_ulpi_chip.v, usb_ulpi_tx_top.v)
+
+ usb_phy_ulpi_chip    (40 files: as usb_phy_ulpi_digital + usb_ulpi_pad_ring.v
+                       + usb_phy_ulpi_chip.v; + BBSUD8F, needs the IO Liberty)
+
+ usb_ulpi_phy_pads   (test top, 23 RTL files + pad cell BBSUD8F)
+     usb_ulpi_phy_pads.v usb_ulpi_pad_ring.v usb_ulpi_phy_top.v usb_ulpi_phy_if.v usb_ulpi_core.v
      usb_ulpi_input_capture.v usb_ulpi_reg_access.v usb_ulpi_reg_file.v
      usb_ulpi_burst_mux.v usb_ulpi_bus_owner.v usb_ulpi_rx_path.v
      usb_ulpi_rx_handler.v usb_ulpi_rxcmd_gen.v usb_ulpi_out_arbiter.v
@@ -97,7 +107,8 @@
      usb_afe_trim_regs.v usb_mode_term_ctrl.v
      + BBSUD8F (13 instances) -> needs the IO-cell Liberty (section 4.2)
 
- usb_ulpi_phy_top    (21 RTL files): as usb_ulpi_phy_pads without usb_ulpi_phy_pads.v
+ usb_ulpi_phy_top    (21 RTL files): as usb_ulpi_phy_pads without usb_ulpi_phy_pads.v,
+                     usb_ulpi_pad_ring.v
 
  usb_rx_datapath     (7 files)
      usb_rx_datapath.v usb_rx_hs_sipo.v usb_rx_hs_frontend.v
@@ -128,9 +139,9 @@
 
  4.2 IO cells BBSUD8F (IO_CELLS_JIF3V)            *** MISSING IN THIS CHECKOUT ***
      Liberty of the IO library (BBSUD8F) for slow / typ / fast is needed to
-     synthesize usb_ulpi_phy_pads.  Only the simulation model X-FAB/BBSUD8F.v
+     synthesize usb_phy_ulpi_chip / usb_ulpi_phy_pads.  Only the simulation model X-FAB/BBSUD8F.v
      is present.  Alternative: mark BBSUD8F as a black box / don't-touch and
-     synthesize usb_ulpi_phy_top.
+     synthesize usb_phy_ulpi_digital.
 
  4.3 Physical views (only for physical-aware synthesis: syn_opt -spatial /
      Genus physical mode)
@@ -153,9 +164,10 @@
          AFE I/O delays.  Placeholder pad / CDR delays (Plan_60MHz.md P9-O2).
 
      Notes for Genus (the SDC was written and checked with OpenSTA 3.1):
-       * Its three tool-specific queries (port direction, driver pin of a net,
-         driver cells of nets) are procs usb_port_is_input / usb_net_driver /
-         usb_driver_cells that the SDC only defines if the caller has not.
+       * Its four tool-specific queries (port direction, driver pin of a net,
+         driver cells of nets, reset pins of cells) are procs
+         usb_port_is_input / usb_net_driver / usb_driver_cells /
+         usb_reset_pins that the SDC only defines if the caller has not.
          syn/genus_synth.tcl defines get_db versions before read_sdc.
        * It matches nets by name in a flattened design with "." as hierarchy
          separator (Yosys names): clk60, clkout, clk_rxw, rst_rx_m_n,
