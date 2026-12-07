@@ -1,0 +1,54 @@
+// =============================================================================
+// usb_fs_afe.vams -- Verilog-AMS analog front-end for ONE end of a USB
+// full-speed link (used by both the host-side PHY and the audio device).
+//
+//   logic -> electrical : tx_dp/tx_dm/tx_oe/pu_en/pd_*_en become 0..1 V control
+//                         voltages (transition()) for the Verilog-A blocks
+//   electrical -> logic : receiver outputs are thresholded with above()
+//
+//   Host : pd_dp_en = pd_dm_en = 1, pu_en = 0
+//   Device: pu_en = 1 (after VBUS valid), pd_* = 0
+// Compile together with usb_fs_driver/receiver/pullup/pulldown.va.
+// =============================================================================
+`include "disciplines.vams"
+`include "constants.vams"
+`timescale 1ns/1ps
+
+module usb_fs_afe (dp, dm, tx_dp, tx_dm, tx_oe, pu_en, pd_dp_en, pd_dm_en,
+                   rx_dp, rx_dm, rx_diff);
+  inout  dp, dm;
+  electrical dp, dm;
+  input  tx_dp, tx_dm, tx_oe, pu_en, pd_dp_en, pd_dm_en;   // logic
+  output rx_dp, rx_dm, rx_diff;                             // logic
+  reg    rx_dp, rx_dm, rx_diff;
+
+  parameter real vlogic = 1.0;      // control-node high level
+  parameter real tctl   = 100p;     // control edge time
+
+  electrical c_dp, c_dm, c_oe, c_pu, c_pdp, c_pdm, o_dp, o_dm, o_df;
+
+  // ---- logic -> electrical ---------------------------------------------------
+  analog begin
+    V(c_dp)  <+ transition(tx_dp     ? vlogic : 0.0, 0, tctl);
+    V(c_dm)  <+ transition(tx_dm     ? vlogic : 0.0, 0, tctl);
+    V(c_oe)  <+ transition(tx_oe     ? vlogic : 0.0, 0, tctl);
+    V(c_pu)  <+ transition(pu_en     ? vlogic : 0.0, 0, tctl);
+    V(c_pdp) <+ transition(pd_dp_en  ? vlogic : 0.0, 0, tctl);
+    V(c_pdm) <+ transition(pd_dm_en  ? vlogic : 0.0, 0, tctl);
+  end
+
+  // ---- analog blocks ----------------------------------------------------------
+  usb_fs_driver   i_drv (.dp(dp), .dm(dm), .cdp(c_dp), .cdm(c_dm), .coe(c_oe));
+  usb_pullup      i_pu  (.dp(dp), .sw(c_pu));
+  usb_pulldown    i_pdp (.p(dp),  .sw(c_pdp));
+  usb_pulldown    i_pdm (.p(dm),  .sw(c_pdm));
+  usb_fs_receiver i_rcv (.dp(dp), .dm(dm), .odp(o_dp), .odm(o_dm), .odf(o_df));
+
+  // ---- electrical -> logic -----------------------------------------------------
+  always @(above(V(o_dp) - 0.5*vlogic)) rx_dp   = 1'b1;
+  always @(above(0.5*vlogic - V(o_dp))) rx_dp   = 1'b0;
+  always @(above(V(o_dm) - 0.5*vlogic)) rx_dm   = 1'b1;
+  always @(above(0.5*vlogic - V(o_dm))) rx_dm   = 1'b0;
+  always @(above(V(o_df) - 0.5*vlogic)) rx_diff = 1'b1;
+  always @(above(0.5*vlogic - V(o_df))) rx_diff = 1'b0;
+endmodule

@@ -1,0 +1,45 @@
+// =============================================================================
+// usb_fs_receiver.va -- USB full-speed receivers (pure Verilog-A)
+//
+//   odp, odm : single-ended receivers with hysteresis (vth +/- vhys).  The
+//              USB spec requires VIH>=2.0 V, VIL<=0.8 V, so any switching point
+//              in 0.8..2.0 V is legal; default 1.4 V +/- 0.1 V.
+//   odf      : differential receiver, 1 when V(dp,dm) > +vdiff (J),
+//              0 when < -vdiff (K); holds in between.  (200 mV sensitivity)
+// Outputs are electrical 0/vout voltages; usb_fs_afe.vams converts to logic.
+// =============================================================================
+`include "disciplines.vams"
+`include "constants.vams"
+
+module usb_fs_receiver (dp, dm, odp, odm, odf);
+  input  dp, dm;
+  output odp, odm, odf;
+  electrical dp, dm, odp, odm, odf;
+
+  parameter real vth   = 1.4;
+  parameter real vhys  = 0.1;
+  parameter real vdiff = 0.2;
+  parameter real vout  = 1.0;
+  parameter real td    = 2n;      // receiver propagation delay [s]
+  parameter real trf   = 200p;
+
+  integer s_dp, s_dm, s_df;
+
+  analog begin
+    @(initial_step) begin
+      s_dp = (V(dp) > vth) ? 1 : 0;
+      s_dm = (V(dm) > vth) ? 1 : 0;
+      s_df = (V(dp, dm) > 0.0) ? 1 : 0;
+    end
+    @(cross(V(dp) - (vth + vhys), +1)) s_dp = 1;
+    @(cross(V(dp) - (vth - vhys), -1)) s_dp = 0;
+    @(cross(V(dm) - (vth + vhys), +1)) s_dm = 1;
+    @(cross(V(dm) - (vth - vhys), -1)) s_dm = 0;
+    @(cross(V(dp, dm) - vdiff, +1))    s_df = 1;
+    @(cross(V(dp, dm) + vdiff, -1))    s_df = 0;
+
+    V(odp) <+ transition(s_dp * vout, td, trf);
+    V(odm) <+ transition(s_dm * vout, td, trf);
+    V(odf) <+ transition(s_df * vout, td, trf);
+  end
+endmodule

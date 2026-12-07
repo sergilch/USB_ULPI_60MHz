@@ -1,0 +1,15 @@
+// =============================================================================
+// usb_vbus_src.va -- switched 5 V VBUS supply with finite ramp
+// =============================================================================
+`include "disciplines.vams"
+`include "constants.vams"
+
+module usb_vbus_src (vbus, en);
+  output vbus;
+  input  en;
+  electrical vbus, en;
+  parameter real vnom  = 5.0;
+  parameter real trise = 50u from (0:inf);
+  parameter real vth   = 0.5;
+  analog V(vbus) <+ transition((V(en) > vth) ? vnom : 0.0, 0, trise, trise);
+endmodule

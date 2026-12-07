@@ -1,0 +1,19 @@
+// =============================================================================
+// usb_pullup.va -- switched 1.5 kohm D+ pull-up to 3.3 V (full-speed device ID)
+// =============================================================================
+`include "disciplines.vams"
+`include "constants.vams"
+
+module usb_pullup (dp, sw);
+  inout  dp;
+  input  sw;
+  electrical dp, sw;
+  parameter real r     = 1500.0 from (0:inf);   // 1.5k +/-5 %
+  parameter real vterm = 3.3;                   // 3.0..3.6 V
+  parameter real vth   = 0.5;
+  real g;
+  analog begin
+    g = transition((V(sw) > vth) ? 1.0/r : 1.0e-12, 0, 1n);
+    I(dp) <+ g * (V(dp) - vterm);
+  end
+endmodule

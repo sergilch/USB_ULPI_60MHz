@@ -1,0 +1,24 @@
+// =============================================================================
+// usb_cable.va -- lumped pi-section model of a ~1 m USB cable (D+ and D-)
+// Per conductor: series R and L, shunt C/2 at each end.  Defaults give
+// Z0 ~ sqrt(L/C) = 45 ohm and ~5 ns delay (td = sqrt(L*C)).  Crosstalk
+// between D+ and D- is NOT modelled.
+// =============================================================================
+`include "disciplines.vams"
+`include "constants.vams"
+
+module usb_cable (a_dp, a_dm, b_dp, b_dm);
+  inout a_dp, a_dm, b_dp, b_dm;
+  electrical a_dp, a_dm, b_dp, b_dm;
+  parameter real rs = 0.3    from [0:inf);
+  parameter real ls = 225n   from [0:inf);
+  parameter real cp = 111p   from [0:inf);
+  analog begin
+    V(a_dp, b_dp) <+ rs * I(a_dp, b_dp) + ls * ddt(I(a_dp, b_dp));
+    V(a_dm, b_dm) <+ rs * I(a_dm, b_dm) + ls * ddt(I(a_dm, b_dm));
+    I(a_dp) <+ ddt(0.5 * cp * V(a_dp));
+    I(b_dp) <+ ddt(0.5 * cp * V(b_dp));
+    I(a_dm) <+ ddt(0.5 * cp * V(a_dm));
+    I(b_dm) <+ ddt(0.5 * cp * V(b_dm));
+  end
+endmodule

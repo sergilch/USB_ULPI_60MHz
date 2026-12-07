@@ -1,0 +1,34 @@
+// =============================================================================
+// usb_fs_driver.va  --  USB full-speed D+/D- output driver (pure Verilog-A)
+//
+// Two Thevenin sources (one per line).  Source voltage = vhigh or 0 with
+// controlled rise/fall time; source resistance 'rout' (USB 2.0 FS driver
+// impedance 28..44 ohm incl. series resistor).  When 'coe' is low the driver
+// is high-impedance (1 Gohm).
+// Control pins are ELECTRICAL voltages interpreted against 'vth'; the digital
+// -> electrical conversion is done in usb_fs_afe.vams.
+// =============================================================================
+`include "disciplines.vams"
+`include "constants.vams"
+
+module usb_fs_driver (dp, dm, cdp, cdm, coe);
+  inout  dp, dm;
+  input  cdp, cdm, coe;
+  electrical dp, dm, cdp, cdm, coe;
+
+  parameter real vhigh = 3.3   from (0:inf);   // output high level [V]
+  parameter real rout  = 36.0  from (0:inf);   // driver output resistance [ohm]
+  parameter real tr    = 8n    from (0:inf);   // rise time [s] (spec: 4..20 ns)
+  parameter real tf    = 8n    from (0:inf);   // fall time [s]
+  parameter real vth   = 0.5;                  // control-pin threshold [V]
+
+  real vp, vm, g;
+
+  analog begin
+    vp = transition((V(cdp) > vth) ? vhigh : 0.0, 0, tr, tf);
+    vm = transition((V(cdm) > vth) ? vhigh : 0.0, 0, tr, tf);
+    g  = transition((V(coe) > vth) ? 1.0/rout : 1.0e-9, 0, 1n);
+    I(dp) <+ g * (V(dp) - vp);
+    I(dm) <+ g * (V(dm) - vm);
+  end
+endmodule

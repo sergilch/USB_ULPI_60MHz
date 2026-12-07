@@ -12,7 +12,8 @@ The analog front end and the line-state, VBUS and ID detectors are **not** part 
 - **Register access:** immediate (00h–3Fh) and extended (AFh / EFh, pointer 2Fh) register reads and writes. Register reads follow the fixed ULPI timing (turnaround in the cycle after the last NXT, data in the next one), and pending RXCMDs wait until the read data has been sent.
 - **Interface protection:** ULPI holding state. While STP is high outside a transfer, no command is taken and DIR stays low; the RXCMD changes meanwhile go out as one RXCMD when STP falls.
 - **Register file:** Vendor/Product ID, Function Control, Interface Control, OTG Control, USB Interrupt Enable Rising/Falling, Status, Latch, Debug and Scratch, with SET/CLR aliases. Extended addresses 00h–3Fh mirror the immediate set (ULPI 1.1 §4). The vendor registers 30h–3Fh hold the AFE trims (a shadow set taken over by an UPDATE strobe), the analog test controls and the power status. VID/PID default to the USB3320 values (0424h / 0007h).
-- **Pad wrapper:** `usb_ulpi_phy_pads` puts the ULPI pins (CLK, DATA[7:0], DIR, NXT, STP) and RESETB on X-FAB xh018 `BBSUD8F` digital I/O cells, with the ULPI interface-protection pulls (STP pull-up, DATA pull-downs, switched by Interface Control bit 7), a RESETB synchronizer and a NAND-tree chain.
+- **Top levels:** `usb_phy_ulpi_digital` is the whole digital half without pads, ULPI (core side) ↔ AFE pins: ULPI core and registers, TX path down to the 480 MHz PISO, HS / FS / LS receive path, LineState, status synchronizers, clock generator, power sequencer and PLL lock detector. `usb_phy_ulpi_chip` adds the ULPI / RESETB pad cells (`usb_ulpi_pad_ring`).
+- **Pad ring:** `usb_ulpi_pad_ring` puts the ULPI pins (CLK, DATA[7:0], DIR, NXT, STP) and RESETB on X-FAB xh018 `BBSUD8F` digital I/O cells, with the ULPI interface-protection pulls (STP pull-up, DATA pull-downs, switched by Interface Control bit 7) and a NAND-tree chain. `usb_ulpi_phy_pads` (pad ring + `usb_ulpi_phy_top` with its status inputs as ports) is the register-level test top.
 - **TX path:** 4-byte holding FIFO → SYNC/PID mux → bit stuffer → NRZI encoder → serializer + EOP (8 line bits per 60 MHz clock, `usb_tx_serializer8`) → AFE TX boundary (`usb_afe_tx_if8` on 60 MHz, `usb_tx_piso` 8:1 at 480 MHz).
   - HS, FS and LS bit rates selected by XcvrSelect, sampled at packet start.
   - HS EOP is 8 bit times at the inverted level. FS/LS EOP is SE0 for 2 bits, then J.
@@ -29,9 +30,21 @@ The analog front end and the line-state, VBUS and ID detectors are **not** part 
 ## Architecture
 
 ```
-usb_ulpi_phy_pads           BBSUD8F pads for CLK / DATA / DIR / NXT / STP / RESETB, protection
-│                           pulls (Interface Control bit 7), RESETB synchronizer, NAND tree
-└── usb_ulpi_phy_top
+usb_phy_ulpi_chip           chip top (WORK_PLAN 8.1)
+├── usb_ulpi_pad_ring       BBSUD8F pads for CLK / DATA / DIR / NXT / STP / RESETB, protection
+│                           pulls (Interface Control bit 7), NAND tree
+└── usb_phy_ulpi_digital    digital half without pads: RESETB / power reset synchronizer,
+    │                       DIR hold, ULPI (core side) <-> AFE pins
+    ├── usb_clk_gen         clk_bit -> clk60, ld, CLKOUT
+    ├── usb_pwr_seq         bias -> PLL -> lock -> reset release / isolation off -> CLKOUT -> DIR
+    ├── usb_pll_lock_det    lock / loss of lock, REFSEL -> fb_div
+    ├── usb_ulpi_phy_top    (below)
+    ├── usb_afe_tx_if8, usb_tx_piso      TX line vectors -> HS / FS / LS driver pins
+    ├── usb_afe_rx_if, usb_rx_datapath   HS (CDR) and FS/LS receive -> rx_* to the core
+    ├── usb_rx_status_sync               squelch / disconnect / VBUS / ID synchronizers
+    └── usb_line_state                   LineState, HostDisconnect
+usb_ulpi_phy_pads           register-level test top: usb_ulpi_pad_ring + RESETB synchronizer
+└── usb_ulpi_phy_top        + usb_ulpi_phy_top (status inputs as ports)
 usb_ulpi_phy_top            phy_if + register file; maps comparators -> VbusState,
 │                           XcvrSelect -> TX speed
 ├── usb_mode_term_ctrl      terminations (pull-up / 45 Ohm / pull-downs), OpMode 10 framing
@@ -89,7 +102,7 @@ With GNU make installed, `make test`, `make synth`, `make sta`, `make all` and `
 
 `run_tests.sh` takes each testbench's build command from its header and puts simulations, logs and VCDs into `build/`. It prints one line per testbench and a summary, and exits non-zero if any testbench fails. Testbenches that need the X-FAB pad model are skipped when `X-FAB/` is missing.
 
-`run_synth.sh` synthesizes `usb_ulpi_phy_top`, `usb_ulpi_phy_pads`, `usb_rx_datapath` and `usb_ulpi_tx_top` with [Yosys](https://yosyshq.net/yosys/). It fails on inferred latches and on `check -assert` problems (undriven or multiply driven nets, loops). With the X-FAB xh018 standard cells in `X-FAB/xh018_lib`, it also maps the design onto D_CELLS_JIHD, requires a complete mapping and reports cells and area; without them it runs generic synthesis only. The pad cells are black boxes.
+`run_synth.sh` synthesizes `usb_phy_ulpi_digital`, `usb_phy_ulpi_chip`, `usb_ulpi_phy_top`, `usb_ulpi_phy_pads`, `usb_rx_datapath`, `usb_ulpi_tx_top` and the standalone blocks with [Yosys](https://yosyshq.net/yosys/). It fails on inferred latches and on `check -assert` problems (undriven or multiply driven nets, loops). With the X-FAB xh018 standard cells in `X-FAB/xh018_lib`, it also maps the design onto D_CELLS_JIHD, requires a complete mapping and reports cells and area; without them it runs generic synthesis only. The pad cells are black boxes.
 
 `run_sta.sh` maps each top level for delay onto the xh018 cells and runs [OpenSTA](https://github.com/The-OpenROAD-Project/OpenSTA) with `constraints/usb_phy.sdc`. It prints setup / hold WNS, TNS and the number of violating endpoints per top level; reports go to `build/sta/`. The mapping is unsized and the clocks are ideal, so the numbers are estimates (`Plan_60MHz.md` 8.1). It needs `X-FAB/xh018_lib` and `sta`, and is skipped without them.
 
@@ -141,6 +154,8 @@ Every testbench checks its own results and ends with `TEST PASSED`, `TEST FAILED
 
 `tb_usb_ulpi_phy_pads` tests register access to the whole digital section through the pads. A Link model clocked by the CLK pin works only on the chip pins. It checks the whole register map against a shadow model, including aliases, RO and unmapped addresses, the extended set and its mirror, and status / latch / debug. It also checks the configuration outputs, RXCMD content, Link retries caused by background RXCMDs, the pad wiring, the NAND tree, the protection pulls and RESETB. Build it with `-DDISPLAY_PD_PU_EN`; without that define it still runs but skips the pull checks.
 
+`tb_usb_phy_ulpi_chip` is the chip-level smoke test of `usb_phy_ulpi_chip` (pads + full digital top), with a PLL stand-in and board delays on the Link side: power-up order (DIR held and CLK quiet until lock), registers and the power status through the pads, mode → RX / CDR enables and pulls, FS receivers → LineState, VBUS / ID → Interrupt Status, an FS packet → `fs_oe`, RESETB, supply loss and a second power-up. The packet paths of the same top are covered by `tb_ams_mouse_shadow` / `tb_ams_msc_shadow`.
+
 ### AFE behavioural models
 
 The analog front end is not part of this repository, but its behaviour is modelled for the digital testbenches (`AFE_INTEGRATION_PLAN.md`, phase A1). The models are testbench-only Verilog (`afe_*_bm.v`, real-valued, not synthesizable; `run_synth.sh` never reads them):
@@ -177,14 +192,14 @@ Copy the integration testbenches' file lists from their headers.
 ## Project status
 
 - ✅ The TX path and the RX datapath are complete. All 42 testbenches (36 for the RTL, 2 Icarus shadows of the Spectre AMS testbenches, 4 for the AFE behavioural models) pass with Icarus Verilog.
-- ✅ TX data boundary to the AFE (`usb_afe_tx_if8` on 60 MHz: HS / FS / LS driver select, `TX_EN` lead / lag; `usb_tx_piso` on 480 MHz: 8:1 shift, idle clamp), verified through the AFE models; not wired into the top level yet.
-- ✅ HS receive boundary to the AFE (`usb_afe_rx_if`: RX / CDR enables, isolation, squelch-based CDR lock, squelch-latency compensation), with the lock-time margin measured through the AFE models; not wired into the top level yet.
-- ✅ Clocking: `ce60` / CLKOUT generator (`usb_clk_gen`, glitch-free start / stop; since `Plan_60MHz.md` P1 also the 60 MHz core clock `clk60` and the island strobe `ld`) and the digital PLL lock detector (`usb_pll_lock_det`, REFSEL decode, loss-of-lock and dead-clock detection), verified with a PLL model; not wired into the top level yet.
-- ✅ Receiver status sync and glitch filters (`usb_rx_status_sync`: squelch, disconnect, VBUS / ID debounce; the FS/LS receivers are sampled by `usb_rx_fsls_sampler` in `usb_rx_datapath`) and LineState / HostDisconnect detection (`usb_line_state`: FS / LS skew filter, HS squelch, chirp), verified in an FS / LS loopback through the AFE models; not wired into the top level yet.
+- ✅ TX data boundary to the AFE (`usb_afe_tx_if8` on 60 MHz: HS / FS / LS driver select, `TX_EN` lead / lag; `usb_tx_piso` on 480 MHz: 8:1 shift, idle clamp), verified through the AFE models; wired in `usb_phy_ulpi_digital`.
+- ✅ HS receive boundary to the AFE (`usb_afe_rx_if`: RX / CDR enables, isolation, squelch-based CDR lock, squelch-latency compensation), with the lock-time margin measured through the AFE models; wired in `usb_phy_ulpi_digital`.
+- ✅ Clocking: `ce60` / CLKOUT generator (`usb_clk_gen`, glitch-free start / stop; since `Plan_60MHz.md` P1 also the 60 MHz core clock `clk60` and the island strobe `ld`) and the digital PLL lock detector (`usb_pll_lock_det`, REFSEL decode, loss-of-lock and dead-clock detection), verified with a PLL model; wired in `usb_phy_ulpi_digital`.
+- ✅ Receiver status sync and glitch filters (`usb_rx_status_sync`: squelch, disconnect, VBUS / ID debounce; the FS/LS receivers are sampled by `usb_rx_fsls_sampler` in `usb_rx_datapath`) and LineState / HostDisconnect detection (`usb_line_state`: FS / LS skew filter, HS squelch, chirp), verified in an FS / LS loopback through the AFE models; wired in `usb_phy_ulpi_digital`.
 - ✅ Mode / termination control (`usb_mode_term_ctrl`: pull-up, HS terminations and pull-downs per the USB3320 table with break-before-make switching; OpMode 10 chirp / resume framing; OpMode 01 driver disable), inside `usb_ulpi_phy_top`; attach, HS handshake, suspend / resume and disconnect verified with two PHY ends through the AFE models.
 - ✅ Pad wrapper `usb_ulpi_phy_pads` (BBSUD8F cells), verified for register access at the pins.
-- ⏳ The RX datapath is not wired into `usb_ulpi_phy_top` yet; that happens with the full top level.
-- ✅ Power sequencer (`usb_pwr_seq`: bias → PLL lock with timeout / retry → isolation off / reset release → CLKOUT → DIR release; low power with and without CLKOUT, relock, supply loss) and the trim / test / power-status registers (`usb_afe_trim_regs`, vendor 30h–3Fh, inside `usb_ulpi_phy_top`); the sequencer is verified with the PLL model and the AFE boundary blocks but not wired into the top level yet.
+- ✅ Full top level `usb_phy_ulpi_digital` / chip top `usb_phy_ulpi_chip` (WORK_PLAN 8.1): every block above wired between the ULPI pads and the AFE pins; the LS mouse, FS mass-storage and FS audio system tests run through it, `tb_usb_phy_ulpi_chip` checks power-up, pads, mode / status / TX wiring, RESETB and supply loss.
+- ✅ Power sequencer (`usb_pwr_seq`: bias → PLL lock with timeout / retry → isolation off / reset release → CLKOUT → DIR release; low power with and without CLKOUT, relock, supply loss) and the trim / test / power-status registers (`usb_afe_trim_regs`, vendor 30h–3Fh, inside `usb_ulpi_phy_top`); the sequencer is verified with the PLL model and the AFE boundary blocks, and wired in `usb_phy_ulpi_digital`.
 - ⏳ OTG/VBUS control and the ULPI low-power controller are still to be written. See [WORK_PLAN.md](WORK_PLAN.md).
 - ⏳ Not implemented yet. These signals are exported, but no logic reacts to them:
   - OpMode `11` (no SYNC / EOP generation; transmits like `00`)

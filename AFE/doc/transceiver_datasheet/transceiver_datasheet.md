@@ -35,7 +35,7 @@ The HS receiver, squelch and disconnect detector are in `afe_receiver`; the line
 | Icarus behavioural models | `afe_hs_tx_bm.v`, `afe_fsls_bm.v`, `afe_term_bm.v` (repository root) | Same behaviour; used by `tb_usb_afe_tx_if`, `tb_usb_afe_fsls`, `tb_usb_afe_chirp`, `tb_usb_afe_rx_if`, `tb_afe_hs_chain`, `tb_afe_line` and the AMS shadows. `afe_term_bm` also has a DM pull-up for LS-device testbenches |
 | Transistor schematic | `AFE/spice/afe_transceiver_tr.sp` (318 MOSFETs) | ngspice: tt and ff pass all checks; ss fails one testbench window (HS delay 1.34 ns against 1.3 ns, no USB limit; section 5). No layout, no Monte Carlo |
 | Spectre transistor testbench | `AFE/veriloga/tb/tb_afe_transceiver_tr.scs` | Same checker with the transistor figures. Not run |
-| AMS system tests | `AFE/ams/tb_ams_link.vams`, `tb_ams_mouse.vams`, `tb_ams_msc.vams` (through `ams_phy_end.v`, `ams_ulpi_phy.v`) | Instantiate `afe_transceiver` on both ends of the link. Not run |
+| AMS system tests | `AFE/ams/tb_ams_link.vams`, `tb_ams_mouse.vams`, `tb_ams_msc.vams`, `tb_ams_uac.vams` (through `ams_phy_end.v`, `ams_ulpi_phy.v`) | Instantiate `afe_transceiver` on both ends of the link. Not run |
 
 ## 2. Block diagram
 
