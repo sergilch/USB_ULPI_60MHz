@@ -419,6 +419,11 @@ module tb_usb_afe_tx_if;
         end
     endtask
 
+    // expected packet (shared with the HS decoder of section 3); declared
+    // before its first use, as IEEE 1364 requires (xmvlog *E,UNDIDN)
+    integer    exp_n = 0;
+    reg  [7:0] exp_b [0:255];
+
     task fs_decode;
         integer i, j, st, run, nb, nse0, zeros;
         reg [1:0] prev;
@@ -465,9 +470,8 @@ module tb_usb_afe_tx_if;
     // 3. HS reference decoder on the line symbols
     // =====================================================================
     reg  [1:0] sb [0:4095];
-    integer    ns = 0, dec_ok = 0, dec_bad = 0, exp_n = 0, dec_zeros = 0;
+    integer    ns = 0, dec_ok = 0, dec_bad = 0, dec_zeros = 0;
     reg        in_pkt = 1'b0, dec_en = 1'b1, dec_quiet = 1'b0;
-    reg  [7:0] exp_b [0:255];
 
     task dec_sym(input [1:0] s);
         begin

@@ -155,6 +155,11 @@ module ams_phy_end #(
 
     task go; begin @(negedge clk); f_idx = 0; end endtask
 
+    // ---------------- TX ----------------
+    wire txd, tx_en, tx_se0, tx_busy, tx_done, tx_under, tx_act;
+    wire [1:0] tx_spd;
+
+    // after the TX wires: tx_busy / tx_act must be declared before use
     task wait_tx;
         begin
             @(posedge clk);
@@ -163,9 +168,6 @@ module ams_phy_end #(
         end
     endtask
 
-    // ---------------- TX ----------------
-    wire txd, tx_en, tx_se0, tx_busy, tx_done, tx_under, tx_act;
-    wire [1:0] tx_spd;
     wire [7:0] tx_txd_v, tx_en_v, tx_se0_v;
     wire       tx_done_t, tx_under_t;
     wire [7:0] tx_pp, tx_phen, tx_poe, tx_pdat, tx_pse0, tx_pany;

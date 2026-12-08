@@ -92,12 +92,12 @@ module tb_usb_ulpi_core;
     // line vectors (clk60) -> serial line signals with the bit-serial timing
     wire [7:0] txd_v, tx_en_v, tx_se0_v;
     wire       done_t, under_t;
+    wire       busy, tx_done, tx_underrun;
     tx_vec2ser_bm u_v2s (
         .clk_bit(clk_bit), .ld(ld), .txd_v(txd_v), .tx_en_v(tx_en_v), .tx_se0_v(tx_se0_v),
         .tx_done_t(done_t), .tx_underrun_t(under_t),
         .txd(txd), .tx_en(tx_en), .tx_se0(tx_se0), .tx_done(tx_done), .tx_underrun(tx_underrun));
     wire [1:0] tx_speed;
-    wire       busy, tx_done, tx_underrun;
 
     usb_ulpi_core #(.FS_DIV(FS_DIV), .LS_DIV(LS_DIV), .DIV_W(9)) dut (
         .rst_n         (rst_n),

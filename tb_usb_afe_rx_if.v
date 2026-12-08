@@ -255,6 +255,7 @@ module tb_usb_afe_rx_if;
 
     // clk60 side: enables (registered on clk60 since Plan_60MHz.md P8)
     reg e_en = 1'b0;
+    integer k;
     always @(posedge clk60) begin
         if (rst_n) for (k = 0; k < NI; k = k + 1) begin
             perr("rx_en_hs", k, rx_en_hs_w[k], e_en);
@@ -268,7 +269,7 @@ module tb_usb_afe_rx_if;
     reg     m_sq1 = 1'b1, m_sq2 = 1'b1, m_sqo = 1'b1, m_in;
     reg     m_lk [0:NI-1];
     initial for (k = 0; k < NI; k = k + 1) m_lk[k] = 1'b0;
-    integer m_cnt = 0, rxe = 0, hp = 0, k;
+    integer m_cnt = 0, rxe = 0, hp = 0;
     always @(posedge clk_rx) begin
         if (!rst_n) rxe = 0;
         else begin

@@ -522,6 +522,12 @@ module tb_chirp_end #(
 
     task go; begin @(negedge clk); f_idx = 0; end endtask
 
+    // ---------------- TX ----------------
+    wire txd, tx_en, tx_se0, tx_busy, tx_done, tx_under;
+    wire [1:0] tx_spd;
+    wire hs_p, hs_n, hs_en, fs_oe, fs_dat, fs_se0, fs_ls, tx_act;
+
+    // after the TX wires: tx_busy / tx_act must be declared before use
     task wait_tx;
         begin
             @(posedge clk);
@@ -529,11 +535,6 @@ module tb_chirp_end #(
             f_idx = 1 << 30;
         end
     endtask
-
-    // ---------------- TX ----------------
-    wire txd, tx_en, tx_se0, tx_busy, tx_done, tx_under;
-    wire [1:0] tx_spd;
-    wire hs_p, hs_n, hs_en, fs_oe, fs_dat, fs_se0, fs_ls, tx_act;
 
     wire [7:0] tx_txd_v, tx_en_v, tx_se0_v;
     wire       tx_done_t, tx_under_t;
